@@ -82,13 +82,20 @@ export async function DELETE(request: NextRequest) {
 
   // Case-insensitive, matching how POST dedupes names
   const target = parsed.data.name.trim().toLowerCase();
+  // ?deleteAttendance=1 also deletes the member's logged attendance (e.g. a duplicate name).
+  const deleteAttendance = request.nextUrl.searchParams.get("deleteAttendance") === "1";
   await updateStore((s) => {
     const existing = s.scrumMembers ?? [];
     const next = existing.filter((m) => m.trim().toLowerCase() !== target);
-    if (next.length === existing.length) return s; // nothing to remove
+    const attendance = s.scrumAttendance ?? [];
+    const keptAttendance = deleteAttendance
+      ? attendance.filter((e) => e.member.trim().toLowerCase() !== target)
+      : attendance;
+    if (next.length === existing.length && keptAttendance.length === attendance.length) return s;
     return {
       ...s,
       scrumMembers: next,
+      scrumAttendance: keptAttendance,
       scrumMemberLastDays: withoutLastDay(s.scrumMemberLastDays, target),
     };
   });

@@ -110,6 +110,41 @@ describe("DELETE /api/scrum-attendance/members", () => {
   });
 });
 
+describe("DELETE /api/scrum-attendance/members — deleteAttendance", () => {
+  const entry = (member: string, date: string) => ({
+    id: `${member}-${date}`,
+    date,
+    member,
+    status: "on_time" as const,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  });
+  const url = (q: string) =>
+    new NextRequest(new URL(`/api/scrum-attendance/members?${q}`, "http://localhost"), {
+      method: "DELETE",
+    });
+
+  it("keeps attendance by default", async () => {
+    current = makeStore({
+      scrumMembers: ["Althmash", "Althamash"],
+      scrumAttendance: [entry("Althmash", "2026-11-13"), entry("Althamash", "2026-11-16")],
+    });
+    await deleteMember(url("name=Althamash"));
+    expect(current.scrumMembers).toEqual(["Althmash"]);
+    expect(current.scrumAttendance).toHaveLength(2);
+  });
+
+  it("deletes only that member's attendance when asked", async () => {
+    current = makeStore({
+      scrumMembers: ["Althmash", "Althamash"],
+      scrumAttendance: [entry("Althmash", "2026-11-13"), entry("Althamash", "2026-11-16")],
+    });
+    await deleteMember(url("name=althamash&deleteAttendance=1"));
+    expect(current.scrumMembers).toEqual(["Althmash"]);
+    expect(current.scrumAttendance.map((e) => e.member)).toEqual(["Althmash"]);
+  });
+});
+
 describe("DELETE /api/scrum-attendance/members — last day cleanup", () => {
   it("drops the removed member's last day", async () => {
     current = makeStore({

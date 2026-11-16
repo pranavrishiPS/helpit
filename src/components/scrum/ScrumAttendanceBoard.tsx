@@ -39,6 +39,7 @@ import {
 import {
   addScrumHoliday,
   addScrumMember,
+  removeScrumMember,
   setScrumMemberLastDay,
   removeScrumHoliday,
   upsertScrumAttendance,
@@ -286,6 +287,27 @@ export function ScrumAttendanceBoard({
     }
   }
 
+  async function handleRemoveMember(member: string) {
+    if (
+      !window.confirm(
+        `Remove ${member} from the roster and delete all of their logged attendance? This can't be undone.`
+      )
+    ) {
+      return;
+    }
+    setSavingLastDay(member);
+    setError(null);
+    try {
+      await removeScrumMember(member, { deleteAttendance: true });
+      onChanged();
+      notifyStoreUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove member");
+    } finally {
+      setSavingLastDay(null);
+    }
+  }
+
   async function handleAddHoliday(e: React.FormEvent) {
     e.preventDefault();
     setSavingHoliday(true);
@@ -502,7 +524,7 @@ export function ScrumAttendanceBoard({
               aria-expanded={showLastDays}
               className="rounded-md text-xs font-medium text-muted transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal"
             >
-              {showLastDays ? "Hide last working days" : "+ Set a teammate's last working day"}
+              {showLastDays ? "Hide" : "+ Set a last working day or remove a teammate"}
             </button>
             {showLastDays && (
               <ul className="mt-2 divide-y divide-border rounded-xl bg-surface-2/70 px-2.5">
@@ -549,6 +571,16 @@ export function ScrumAttendanceBoard({
                           Clear
                         </Button>
                       )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={savingLastDay === member}
+                        onClick={() => handleRemoveMember(member)}
+                        aria-label={`Remove ${member}`}
+                        className="hover:bg-danger-soft hover:text-danger"
+                      >
+                        Remove
+                      </Button>
                     </li>
                   );
                 })}

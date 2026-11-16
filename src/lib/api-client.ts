@@ -450,9 +450,14 @@ export async function setScrumMemberLastDay(
   return data;
 }
 
-export async function removeScrumMember(name: string): Promise<void> {
+export async function removeScrumMember(
+  name: string,
+  options: { deleteAttendance?: boolean } = {}
+): Promise<void> {
+  const params = new URLSearchParams({ name });
+  if (options.deleteAttendance) params.set("deleteAttendance", "1");
   const res = await apiFetch(
-    `/api/scrum-attendance/members?name=${encodeURIComponent(name)}`,
+    `/api/scrum-attendance/members?${params.toString()}`,
     { method: "DELETE" }
   );
   const data = await res.json();
