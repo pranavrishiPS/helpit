@@ -365,6 +365,8 @@ export interface DashboardStore {
   scrumHolidays: ScrumHoliday[];
   /** member name -> last working day (YYYY-MM-DD). Optional so older stores load; `readStore` always returns an object. */
   scrumMemberLastDays?: Record<string, string>;
+  /** member name -> start date (YYYY-MM-DD). Optional so older stores load; `readStore` always returns an object. */
+  scrumMemberStartDays?: Record<string, string>;
   /** Optional so older stores load; `readStore` always returns an array. */
   recurringTasks?: RecurringTask[];
   /** 2027 Planning. Seeded once from the LRP sheet export when missing. */

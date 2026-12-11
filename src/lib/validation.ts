@@ -399,11 +399,18 @@ export const removeScrumMemberSchema = z.object({
   name: z.string().min(1),
 });
 
-export const setScrumMemberLastDaySchema = z.object({
-  name: z.string().min(1).max(100),
-  /** null clears the last working day. */
-  lastDay: scrumDateSchema.nullable(),
-});
+/** Sets a roster member's start date and/or last working day; a missing key leaves it unchanged. */
+export const setScrumMemberDaysSchema = z
+  .object({
+    name: z.string().min(1).max(100),
+    /** null clears the last working day. */
+    lastDay: scrumDateSchema.nullable().optional(),
+    /** null clears the start date. */
+    startDay: scrumDateSchema.nullable().optional(),
+  })
+  .refine((d) => d.lastDay !== undefined || d.startDay !== undefined, {
+    message: "Provide lastDay or startDay",
+  });
 
 export const addScrumHolidaySchema = z.object({
   date: scrumDateSchema,

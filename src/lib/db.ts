@@ -36,6 +36,7 @@ function createDefaultStore(): DashboardStore {
     scrumAttendance: [],
     scrumHolidays: [],
     scrumMemberLastDays: {},
+    scrumMemberStartDays: {},
     recurringTasks: [],
     integrations: {
       gmail: { connected: false },
@@ -235,6 +236,7 @@ async function readStoreUnlocked(preRead?: string | null): Promise<DashboardStor
     scrumHolidays: migrated.scrumHolidays ?? [],
     // Old stores lack the key; persisted by the next write (a read alone never rewrites for this).
     scrumMemberLastDays: migrated.scrumMemberLastDays ?? {},
+    scrumMemberStartDays: migrated.scrumMemberStartDays ?? {},
     // Old stores lack the key. Persisted by the next write (a read alone never rewrites for this).
     recurringTasks: normalizeRecurringTasks(migrated.recurringTasks),
   });

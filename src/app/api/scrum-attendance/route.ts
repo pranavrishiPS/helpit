@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { updateStore } from "@/lib/db";
 import type { ScrumAttendanceEntry } from "@/lib/types";
-import { isStatusAllowedOnDate, lastDayFor } from "@/lib/scrum-attendance";
+import { isStatusAllowedOnDate, lastDayFor, startDayFor } from "@/lib/scrum-attendance";
 import {
   deleteScrumAttendanceEntrySchema,
   parseBody,
@@ -26,11 +26,13 @@ export async function POST(request: NextRequest) {
   let isHoliday = false;
   let unknownMembers: string[] = [];
   let pastLastDay: { member: string; lastDay: string }[] = [];
+  let beforeStart: { member: string; startDay: string }[] = [];
   const updated = await updateStore((s) => {
     // reset: the updater re-runs on optimistic retries
     isHoliday = false;
     unknownMembers = [];
     pastLastDay = [];
+    beforeStart = [];
     if ((s.scrumHolidays ?? []).some((h) => h.date === date)) {
       isHoliday = true;
       return s;
@@ -48,6 +50,13 @@ export async function POST(request: NextRequest) {
       return lastDay && date > lastDay ? [{ member, lastDay }] : [];
     });
     if (pastLastDay.length > 0) return s;
+    // New joiners can't be logged before their start date.
+    beforeStart = entries.flatMap(({ member: rawMember }) => {
+      const member = roster.get(rawMember.trim().toLowerCase())!;
+      const startDay = startDayFor(s.scrumMemberStartDays, member);
+      return startDay && date < startDay ? [{ member, startDay }] : [];
+    });
+    if (beforeStart.length > 0) return s;
     const existing = s.scrumAttendance ?? [];
     const byMember = new Map(
       existing.filter((e) => e.date === date).map((e) => [e.member, e])
@@ -91,6 +100,14 @@ export async function POST(request: NextRequest) {
     const list = pastLastDay.map(({ member, lastDay }) => `${member} (last day ${lastDay})`);
     return NextResponse.json(
       { error: `Past their last working day: ${list.join(", ")}. Attendance can't be logged after it.` },
+      { status: 400 }
+    );
+  }
+
+  if (beforeStart.length > 0) {
+    const list = beforeStart.map(({ member, startDay }) => `${member} (starts ${startDay})`);
+    return NextResponse.json(
+      { error: `Before their start date: ${list.join(", ")}. Attendance can't be logged before it.` },
       { status: 400 }
     );
   }

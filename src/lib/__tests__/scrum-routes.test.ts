@@ -230,3 +230,137 @@ describe("POST /api/scrum-attendance — last working day", () => {
     expect(current.scrumAttendance).toHaveLength(1);
   });
 });
+
+describe("PATCH /api/scrum-attendance/members — start date", () => {
+  function patch(body: unknown): NextRequest {
+    return new NextRequest(new URL("/api/scrum-attendance/members", "http://localhost"), {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  it("sets a start date keyed by the roster spelling, leaving the last day alone", async () => {
+    current = makeStore({
+      scrumMembers: ["Pranav", "Vrushali"],
+      scrumMemberLastDays: { Vrushali: "2026-12-31" },
+    });
+    const res = await patchMember(patch({ name: "vrushali", startDay: "2026-11-10" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      startDays: { Vrushali: "2026-11-10" },
+      lastDays: { Vrushali: "2026-12-31" },
+    });
+    expect(current.scrumMemberStartDays).toEqual({ Vrushali: "2026-11-10" });
+  });
+
+  it("clears a start date with null", async () => {
+    current = makeStore({
+      scrumMembers: ["Pranav", "Vrushali"],
+      scrumMemberStartDays: { Vrushali: "2026-11-10" },
+    });
+    const res = await patchMember(patch({ name: "Vrushali", startDay: null }));
+    expect(res.status).toBe(200);
+    expect(current.scrumMemberStartDays).toEqual({});
+  });
+
+  it("keeps a start date when only the last day changes", async () => {
+    current = makeStore({
+      scrumMembers: ["Pranav", "Vrushali"],
+      scrumMemberStartDays: { Vrushali: "2026-11-10" },
+    });
+    const res = await patchMember(patch({ name: "Vrushali", lastDay: "2026-12-31" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ Vrushali: "2026-12-31" });
+    expect(current.scrumMemberStartDays).toEqual({ Vrushali: "2026-11-10" });
+  });
+
+  it("rejects a start date after the existing last day with 400", async () => {
+    current = makeStore({
+      scrumMembers: ["Pranav", "Vrushali"],
+      scrumMemberLastDays: { Vrushali: "2026-10-30" },
+    });
+    const before = current;
+    const res = await patchMember(patch({ name: "Vrushali", startDay: "2026-11-01" }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/2026-11-01.*2026-10-30/);
+    expect(current).toBe(before);
+  });
+
+  it("rejects a last day before the existing start date with 400", async () => {
+    current = makeStore({
+      scrumMembers: ["Pranav", "Vrushali"],
+      scrumMemberStartDays: { Vrushali: "2026-11-10" },
+    });
+    const res = await patchMember(patch({ name: "Vrushali", lastDay: "2026-11-09" }));
+    expect(res.status).toBe(400);
+    expect(current.scrumMemberLastDays).toBeUndefined();
+  });
+
+  it("accepts both in one request and allows start == last day", async () => {
+    const res = await patchMember(
+      patch({ name: "Pranav", startDay: "2026-11-10", lastDay: "2026-11-10" })
+    );
+    expect(res.status).toBe(200);
+    expect(current.scrumMemberStartDays).toEqual({ Pranav: "2026-11-10" });
+    expect(current.scrumMemberLastDays).toEqual({ Pranav: "2026-11-10" });
+  });
+
+  it("returns 400 when neither field is given, or for a malformed date", async () => {
+    expect((await patchMember(patch({ name: "Pranav" }))).status).toBe(400);
+    expect((await patchMember(patch({ name: "Pranav", startDay: "10/11/2026" }))).status).toBe(400);
+  });
+
+  it("returns 404 for someone not on the roster", async () => {
+    const res = await patchMember(patch({ name: "Stranger", startDay: "2026-11-10" }));
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("DELETE /api/scrum-attendance/members — start date cleanup", () => {
+  it("drops the removed member's start date", async () => {
+    current = makeStore({
+      scrumMembers: ["Pranav", "Vrushali"],
+      scrumMemberStartDays: { Vrushali: "2026-11-10", Pranav: "2026-01-01" },
+    });
+    await deleteMember(
+      new NextRequest(
+        new URL("/api/scrum-attendance/members?name=vrushali", "http://localhost"),
+        { method: "DELETE" }
+      )
+    );
+    expect(current.scrumMemberStartDays).toEqual({ Pranav: "2026-01-01" });
+  });
+});
+
+describe("POST /api/scrum-attendance — start date", () => {
+  beforeEach(() => {
+    current = makeStore({
+      scrumMembers: ["Pranav", "Vrushali"],
+      scrumMemberStartDays: { Vrushali: "2026-11-10" },
+    });
+  });
+
+  it("rejects an entry before the member's start date with a clear message", async () => {
+    const res = await postAttendance(
+      postReq({
+        date: "2026-11-09",
+        entries: [
+          { member: "Pranav", status: "on_time" },
+          { member: "vrushali", status: "on_time" },
+        ],
+      })
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/Vrushali.*starts 2026-11-10/);
+    expect(current.scrumAttendance).toEqual([]);
+  });
+
+  it("accepts an entry on the start date itself", async () => {
+    const res = await postAttendance(
+      postReq({ date: "2026-11-10", entries: [{ member: "Vrushali", status: "late" }] })
+    );
+    expect(res.status).toBe(201);
+    expect(current.scrumAttendance).toHaveLength(1);
+  });
+});

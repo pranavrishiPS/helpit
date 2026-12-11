@@ -29,6 +29,7 @@ import {
   lastDayFor,
   listAttendanceMonths,
   listScrumDates,
+  startDayFor,
   statusesForDate,
 } from "@/lib/scrum-attendance";
 import {
@@ -41,6 +42,7 @@ import {
   addScrumMember,
   removeScrumMember,
   setScrumMemberLastDay,
+  setScrumMemberStartDay,
   removeScrumHoliday,
   upsertScrumAttendance,
 } from "@/lib/api-client";
@@ -104,6 +106,7 @@ export function ScrumAttendanceBoard({
   entries,
   holidays,
   memberLastDays,
+  memberStartDays,
   onChanged,
 }: {
   members: string[];
@@ -111,6 +114,8 @@ export function ScrumAttendanceBoard({
   holidays: ScrumHoliday[];
   /** member -> last working day (YYYY-MM-DD). */
   memberLastDays: Record<string, string>;
+  /** member -> start date (YYYY-MM-DD). */
+  memberStartDays: Record<string, string>;
   onChanged: () => void;
 }) {
   const [selectedDate, setSelectedDate] = useState(todayIso());
@@ -131,13 +136,16 @@ export function ScrumAttendanceBoard({
   const [showLastDays, setShowLastDays] = useState(false);
   // Unsaved last-day input per member; absent means "show the saved value".
   const [lastDayDrafts, setLastDayDrafts] = useState<Record<string, string>>({});
+  // Unsaved start-date input per member; absent means "show the saved value".
+  const [startDayDrafts, setStartDayDrafts] = useState<Record<string, string>>({});
   const [savingLastDay, setSavingLastDay] = useState<string | null>(null);
 
   const todaysHoliday = holidayForDate(holidays, selectedDate);
-  // People who've left drop off from the day after their last working day; past dates still list them.
+  // People who've left drop off from the day after their last working day, and new joiners
+  // only appear from their start date; past dates still list leavers.
   const dayMembers = useMemo(
-    () => activeMembersOn(members, memberLastDays, selectedDate),
-    [members, memberLastDays, selectedDate]
+    () => activeMembersOn(members, memberLastDays, selectedDate, memberStartDays),
+    [members, memberLastDays, selectedDate, memberStartDays]
   );
 
   const dayEntries = useMemo(
@@ -156,7 +164,7 @@ export function ScrumAttendanceBoard({
     // Members with no attended scrums (null rate) sort after everyone with a rate.
     () =>
       computeScrumInsights(
-        insightMembersForMonth(members, memberLastDays, monthKey),
+        insightMembersForMonth(members, memberLastDays, monthKey, memberStartDays),
         monthEntries
       ).sort((a, b) => {
         if (a.onTimeRate === null || b.onTimeRate === null) {
@@ -164,7 +172,7 @@ export function ScrumAttendanceBoard({
         }
         return b.onTimeRate - a.onTimeRate;
       }),
-    [members, memberLastDays, monthKey, monthEntries]
+    [members, memberLastDays, memberStartDays, monthKey, monthEntries]
   );
 
   useEffect(() => {
@@ -282,6 +290,25 @@ export function ScrumAttendanceBoard({
       notifyStoreUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update last working day");
+    } finally {
+      setSavingLastDay(null);
+    }
+  }
+
+  async function handleSetStartDay(member: string, startDay: string | null) {
+    setSavingLastDay(member);
+    setError(null);
+    try {
+      await setScrumMemberStartDay(member, startDay);
+      setStartDayDrafts((prev) => {
+        const next = { ...prev };
+        delete next[member];
+        return next;
+      });
+      onChanged();
+      notifyStoreUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update start date");
     } finally {
       setSavingLastDay(null);
     }
@@ -469,7 +496,7 @@ export function ScrumAttendanceBoard({
           />
         ) : dayMembers.length === 0 ? (
           <p className="py-2 text-sm text-muted">
-            Everyone on the roster had left by this date.
+            No one on the roster is active on this date (not started yet or already left).
           </p>
         ) : (
           <ul className="divide-y divide-border">
@@ -524,7 +551,7 @@ export function ScrumAttendanceBoard({
               aria-expanded={showLastDays}
               className="rounded-md text-xs font-medium text-muted transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal"
             >
-              {showLastDays ? "Hide" : "+ Set a last working day or remove a teammate"}
+              {showLastDays ? "Hide" : "+ Set start / last working day or remove a teammate"}
             </button>
             {showLastDays && (
               <ul className="mt-2 divide-y divide-border rounded-xl bg-surface-2/70 px-2.5">
@@ -533,44 +560,96 @@ export function ScrumAttendanceBoard({
                   const value = lastDayDrafts[member] ?? saved ?? "";
                   const canSave =
                     !!value && value !== saved && isValid(parseISO(value)) && savingLastDay !== member;
+                  const savedStart = startDayFor(memberStartDays, member);
+                  const startValue = startDayDrafts[member] ?? savedStart ?? "";
+                  const canSaveStart =
+                    !!startValue &&
+                    startValue !== savedStart &&
+                    isValid(parseISO(startValue)) &&
+                    savingLastDay !== member;
                   return (
                     <li key={member} className="flex flex-wrap items-center gap-2 py-2">
-                      <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                      <span className="min-w-0 flex-1 basis-full truncate text-sm text-foreground sm:basis-auto">
                         {member}
+                        {savedStart && (
+                          <span className="ml-2 text-xs text-muted">
+                            Starts {format(parseISO(savedStart), "d MMM")}
+                          </span>
+                        )}
                         {saved && (
                           <span className="ml-2 text-xs text-muted">
                             Last day {format(parseISO(saved), "d MMM")}
                           </span>
                         )}
                       </span>
-                      <Input
-                        size="sm"
-                        type="date"
-                        aria-label={`Last working day for ${member}`}
-                        value={value}
-                        onChange={(e) =>
-                          setLastDayDrafts((prev) => ({ ...prev, [member]: e.target.value }))
-                        }
-                        className="w-auto"
-                      />
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={!canSave}
-                        onClick={() => handleSetLastDay(member, value)}
-                      >
-                        Set
-                      </Button>
-                      {saved && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-muted">Start</span>
+                        <Input
+                          size="sm"
+                          type="date"
+                          aria-label={`Start date for ${member}`}
+                          value={startValue}
+                          max={saved}
+                          onChange={(e) =>
+                            setStartDayDrafts((prev) => ({ ...prev, [member]: e.target.value }))
+                          }
+                          className="w-auto"
+                        />
                         <Button
                           size="sm"
-                          variant="ghost"
-                          disabled={savingLastDay === member}
-                          onClick={() => handleSetLastDay(member, null)}
+                          variant="secondary"
+                          disabled={!canSaveStart}
+                          onClick={() => handleSetStartDay(member, startValue)}
+                          aria-label={`Set start date for ${member}`}
                         >
-                          Clear
+                          Set
                         </Button>
-                      )}
+                        {savedStart && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={savingLastDay === member}
+                            onClick={() => handleSetStartDay(member, null)}
+                            aria-label={`Clear start date for ${member}`}
+                          >
+                            Clear
+                          </Button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-muted">Last day</span>
+                        <Input
+                          size="sm"
+                          type="date"
+                          aria-label={`Last working day for ${member}`}
+                          value={value}
+                          min={savedStart}
+                          onChange={(e) =>
+                            setLastDayDrafts((prev) => ({ ...prev, [member]: e.target.value }))
+                          }
+                          className="w-auto"
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={!canSave}
+                          onClick={() => handleSetLastDay(member, value)}
+                          aria-label={`Set last working day for ${member}`}
+                        >
+                          Set
+                        </Button>
+                        {saved && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={savingLastDay === member}
+                            onClick={() => handleSetLastDay(member, null)}
+                            aria-label={`Clear last working day for ${member}`}
+                          >
+                            Clear
+                          </Button>
+                        )}
+                      </div>
                       <Button
                         size="sm"
                         variant="ghost"

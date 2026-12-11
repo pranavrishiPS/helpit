@@ -122,51 +122,82 @@ export function holidayForDate(
 /** member name -> last working day (YYYY-MM-DD). Keys use the roster spelling. */
 export type ScrumMemberLastDays = Record<string, string>;
 
+/** member name -> start date (YYYY-MM-DD). Keys use the roster spelling. */
+export type ScrumMemberStartDays = Record<string, string>;
+
+/** A member's date from a name -> date map, matched case-insensitively. */
+function memberDayFor(days: Record<string, string> | undefined, member: string): string | undefined {
+  if (!days) return undefined;
+  if (days[member]) return days[member];
+  const target = member.trim().toLowerCase();
+  const key = Object.keys(days).find((k) => k.trim().toLowerCase() === target);
+  return key ? days[key] : undefined;
+}
+
 /** A member's last working day, matched case-insensitively; undefined when none is set. */
 export function lastDayFor(
   lastDays: ScrumMemberLastDays | undefined,
   member: string
 ): string | undefined {
-  if (!lastDays) return undefined;
-  if (lastDays[member]) return lastDays[member];
-  const target = member.trim().toLowerCase();
-  const key = Object.keys(lastDays).find((k) => k.trim().toLowerCase() === target);
-  return key ? lastDays[key] : undefined;
+  return memberDayFor(lastDays, member);
 }
 
-/** True when the member is still on the team on `date` (no last day, or date <= last day). */
+/** A member's start date, matched case-insensitively; undefined when none is set. */
+export function startDayFor(
+  startDays: ScrumMemberStartDays | undefined,
+  member: string
+): string | undefined {
+  return memberDayFor(startDays, member);
+}
+
+/**
+ * True when the member is on the team on `date`: start <= date <= last day, either bound
+ * optional. `startDays` is optional so last-day-only callers keep working.
+ */
 export function isMemberActiveOn(
   lastDays: ScrumMemberLastDays | undefined,
   member: string,
-  date: string
+  date: string,
+  startDays?: ScrumMemberStartDays
 ): boolean {
   const lastDay = lastDayFor(lastDays, member);
-  return !lastDay || date <= lastDay;
+  const startDay = startDayFor(startDays, member);
+  return (!lastDay || date <= lastDay) && (!startDay || date >= startDay);
 }
 
 /** Roster members to show in the daily logging list for `date`. */
 export function activeMembersOn(
   members: string[],
   lastDays: ScrumMemberLastDays | undefined,
-  date: string
+  date: string,
+  startDays?: ScrumMemberStartDays
 ): string[] {
-  return members.filter((m) => isMemberActiveOn(lastDays, m, date));
+  return members.filter((m) => isMemberActiveOn(lastDays, m, date, startDays));
 }
 
 /**
- * Roster members to include in a month's insights (format "yyyy-MM"): drops anyone whose
- * last day is before the month's first day. Members with entries in the month still show,
- * since computeScrumInsights adds everyone who has an entry.
+ * Roster members to include in a month's insights (format "yyyy-MM"): only those active on
+ * at least one day of the month (last day on/after the 1st, start on/before the month end).
+ * Members with entries in the month still show, since computeScrumInsights adds everyone
+ * who has an entry.
  */
 export function insightMembersForMonth(
   members: string[],
   lastDays: ScrumMemberLastDays | undefined,
-  monthKey: string
+  monthKey: string,
+  startDays?: ScrumMemberStartDays
 ): string[] {
-  return activeMembersOn(members, lastDays, `${monthKey}-01`);
+  const monthStart = `${monthKey}-01`;
+  // "-31" sorts on/after every real day of any month, so it works as the month's upper bound.
+  const monthEnd = `${monthKey}-31`;
+  return members.filter((m) => {
+    const lastDay = lastDayFor(lastDays, m);
+    const startDay = startDayFor(startDays, m);
+    return (!lastDay || lastDay >= monthStart) && (!startDay || startDay <= monthEnd);
+  });
 }
 
-/** Copy of lastDays with every key matching `member` (case-insensitive) removed. */
+/** Copy of a name -> date map with every key matching `member` (case-insensitive) removed. */
 export function withoutLastDay(
   lastDays: ScrumMemberLastDays | undefined,
   member: string
@@ -175,4 +206,12 @@ export function withoutLastDay(
   return Object.fromEntries(
     Object.entries(lastDays ?? {}).filter(([k]) => k.trim().toLowerCase() !== target)
   );
+}
+
+/** Copy of startDays with every key matching `member` (case-insensitive) removed. */
+export function withoutStartDay(
+  startDays: ScrumMemberStartDays | undefined,
+  member: string
+): ScrumMemberStartDays {
+  return withoutLastDay(startDays, member);
 }

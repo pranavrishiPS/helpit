@@ -32,6 +32,7 @@ export default function ScrumAttendancePage() {
         entries={store.scrumAttendance ?? []}
         holidays={store.scrumHolidays ?? []}
         memberLastDays={store.scrumMemberLastDays ?? {}}
+        memberStartDays={store.scrumMemberStartDays ?? {}}
         onChanged={reload}
       />
     </div>

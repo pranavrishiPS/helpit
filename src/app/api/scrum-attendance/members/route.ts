@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateStore } from "@/lib/db";
-import { withoutLastDay } from "@/lib/scrum-attendance";
+import {
+  lastDayFor,
+  startDayFor,
+  withoutLastDay,
+  withoutStartDay,
+} from "@/lib/scrum-attendance";
 import {
   addScrumMemberSchema,
   parseBody,
   removeScrumMemberSchema,
-  setScrumMemberLastDaySchema,
+  setScrumMemberDaysSchema,
 } from "@/lib/validation";
 import { isErrorResponse, parseJsonBody, guardMutation } from "@/lib/request";
 
@@ -37,30 +42,49 @@ export async function POST(request: NextRequest) {
   return NextResponse.json(updated.scrumMembers, { status: 201 });
 }
 
-/** Sets (or clears, with lastDay: null) a roster member's last working day. */
+/**
+ * Sets (or clears, with null) a roster member's start date and/or last working day.
+ * A key left out of the body is unchanged. Rejects a start date after the last day.
+ * Responds with the last-day map (as before) when only lastDay is sent; otherwise with
+ * `{ startDays, lastDays }`.
+ */
 export async function PATCH(request: NextRequest) {
   // parseJsonBody runs the same mutation checks as guardMutation.
   const body = await parseJsonBody(request);
   if (isErrorResponse(body)) return body;
-  const parsed = parseBody(setScrumMemberLastDaySchema, body);
+  const parsed = parseBody(setScrumMemberDaysSchema, body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
   const target = parsed.data.name.trim().toLowerCase();
-  const { lastDay } = parsed.data;
+  const { lastDay, startDay } = parsed.data;
   let found = false;
+  // Assigned inside the updater; the cast stops TS narrowing it to `null` here.
+  let conflict = null as { startDay: string; lastDay: string } | null;
 
   const updated = await updateStore((s) => {
-    found = false; // reset: the updater re-runs on optimistic retries
+    // reset: the updater re-runs on optimistic retries
+    found = false;
+    conflict = null;
     const member = (s.scrumMembers ?? []).find((m) => m.trim().toLowerCase() === target);
     if (!member) return s;
     found = true;
     // Key by the roster's spelling; drop any other-cased duplicates.
-    const rest = withoutLastDay(s.scrumMemberLastDays, member);
+    const restLast = withoutLastDay(s.scrumMemberLastDays, member);
+    const restStart = withoutStartDay(s.scrumMemberStartDays, member);
+    const nextLast =
+      lastDay === undefined ? lastDayFor(s.scrumMemberLastDays, member) : lastDay ?? undefined;
+    const nextStart =
+      startDay === undefined ? startDayFor(s.scrumMemberStartDays, member) : startDay ?? undefined;
+    if (nextStart && nextLast && nextStart > nextLast) {
+      conflict = { startDay: nextStart, lastDay: nextLast };
+      return s;
+    }
     return {
       ...s,
-      scrumMemberLastDays: lastDay ? { ...rest, [member]: lastDay } : rest,
+      scrumMemberLastDays: nextLast ? { ...restLast, [member]: nextLast } : restLast,
+      scrumMemberStartDays: nextStart ? { ...restStart, [member]: nextStart } : restStart,
     };
   });
 
@@ -68,7 +92,19 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Not on the scrum roster" }, { status: 404 });
   }
 
-  return NextResponse.json(updated.scrumMemberLastDays ?? {});
+  if (conflict) {
+    const { startDay: s, lastDay: l } = conflict;
+    return NextResponse.json(
+      { error: `Start date ${s} is after the last working day ${l}.` },
+      { status: 400 }
+    );
+  }
+
+  if (startDay === undefined) return NextResponse.json(updated.scrumMemberLastDays ?? {});
+  return NextResponse.json({
+    startDays: updated.scrumMemberStartDays ?? {},
+    lastDays: updated.scrumMemberLastDays ?? {},
+  });
 }
 
 export async function DELETE(request: NextRequest) {
@@ -97,6 +133,7 @@ export async function DELETE(request: NextRequest) {
       scrumMembers: next,
       scrumAttendance: keptAttendance,
       scrumMemberLastDays: withoutLastDay(s.scrumMemberLastDays, target),
+      scrumMemberStartDays: withoutStartDay(s.scrumMemberStartDays, target),
     };
   });
 

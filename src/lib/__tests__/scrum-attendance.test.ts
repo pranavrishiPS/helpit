@@ -5,6 +5,8 @@ import {
   insightMembersForMonth,
   isMemberActiveOn,
   lastDayFor,
+  startDayFor,
+  withoutStartDay,
   withoutLastDay,
   computeScrumInsights,
   statusesForDate,
@@ -255,5 +257,50 @@ describe("last working day helpers", () => {
     expect(withoutLastDay({ Vrushali: "2026-10-30", vrushali: "2026-10-01", Uttam: "2026-11-05" }, "VRUSHALI"))
       .toEqual({ Uttam: "2026-11-05" });
     expect(withoutLastDay(undefined, "x")).toEqual({});
+  });
+});
+
+describe("start date helpers", () => {
+  const startDays = { Uttam: "2026-11-10" };
+  const lastDays = { Vrushali: "2026-10-30" };
+
+  it("looks up a member's start date case-insensitively", () => {
+    expect(startDayFor(startDays, "uttam")).toBe("2026-11-10");
+    expect(startDayFor(startDays, "Pranav")).toBeUndefined();
+    expect(startDayFor(undefined, "Uttam")).toBeUndefined();
+  });
+
+  it("treats the start date itself as active and the day before as not started", () => {
+    expect(isMemberActiveOn(undefined, "Uttam", "2026-11-09", startDays)).toBe(false);
+    expect(isMemberActiveOn(undefined, "Uttam", "2026-11-10", startDays)).toBe(true);
+    expect(isMemberActiveOn(undefined, "Pranav", "2020-01-01", startDays)).toBe(true);
+  });
+
+  it("applies both bounds together", () => {
+    const both = { lastDays: { Uttam: "2026-11-20" }, startDays };
+    expect(isMemberActiveOn(both.lastDays, "Uttam", "2026-11-09", both.startDays)).toBe(false);
+    expect(isMemberActiveOn(both.lastDays, "Uttam", "2026-11-15", both.startDays)).toBe(true);
+    expect(isMemberActiveOn(both.lastDays, "Uttam", "2026-11-21", both.startDays)).toBe(false);
+  });
+
+  it("hides members not yet started from the daily list", () => {
+    const members = ["Pranav", "Vrushali", "Uttam"];
+    expect(activeMembersOn(members, lastDays, "2026-10-29", startDays)).toEqual(["Pranav", "Vrushali"]);
+    expect(activeMembersOn(members, lastDays, "2026-11-10", startDays)).toEqual(["Pranav", "Uttam"]);
+  });
+
+  it("includes a member in a month's insights only if active on at least one day of it", () => {
+    const members = ["Pranav", "Vrushali", "Uttam"];
+    expect(insightMembersForMonth(members, lastDays, "2026-10", startDays)).toEqual(["Pranav", "Vrushali"]);
+    // Starts mid-month: included.
+    expect(insightMembersForMonth(members, lastDays, "2026-11", startDays)).toEqual(["Pranav", "Uttam"]);
+    // Starts on the last day of a 30-day month: included.
+    expect(insightMembersForMonth(["Uttam"], undefined, "2026-11", { Uttam: "2026-11-30" })).toEqual(["Uttam"]);
+    expect(insightMembersForMonth(["Uttam"], undefined, "2026-11", { Uttam: "2026-12-01" })).toEqual([]);
+  });
+
+  it("removes every casing of a member's start date key", () => {
+    expect(withoutStartDay({ Uttam: "2026-11-10", uttam: "2026-11-01", Pranav: "2026-01-01" }, "UTTAM"))
+      .toEqual({ Pranav: "2026-01-01" });
   });
 });

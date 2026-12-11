@@ -236,6 +236,7 @@ export async function syncScrumSheet(): Promise<{ membersSynced: number; entries
       holidayDates: new Set((s.scrumHolidays ?? []).map((h) => h.date)),
       rows,
       lastDays: s.scrumMemberLastDays,
+      startDays: s.scrumMemberStartDays,
       limits: { maxRows: SHEET_MAX_ROWS, maxCols: SHEET_MAX_COLS },
     });
     return {

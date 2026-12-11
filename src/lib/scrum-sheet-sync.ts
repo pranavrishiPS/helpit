@@ -5,6 +5,7 @@ import {
   isStatusAllowedOnDate,
   lastDayFor,
   type ScrumMemberLastDays,
+  type ScrumMemberStartDays,
 } from "./scrum-attendance";
 import type { ScrumAttendanceEntry, ScrumStatus } from "./types";
 
@@ -209,6 +210,17 @@ export function removeCellsAfterLastDay(
   return { ...sheet, cells: sheet.cells.filter((c) => isMemberActiveOn(lastDays, c.member, c.date)) };
 }
 
+/** Drops sheet cells dated before the member's start date — nothing is imported for those. */
+export function removeCellsBeforeStartDay(
+  sheet: ParsedSheet,
+  startDays: ScrumMemberStartDays | undefined
+): ParsedSheet {
+  return {
+    ...sheet,
+    cells: sheet.cells.filter((c) => isMemberActiveOn(undefined, c.member, c.date, startDays)),
+  };
+}
+
 /** Builds the 2D grid to write back to the sheet from the merged app state. */
 export function buildSheetRows(
   members: string[],
@@ -323,7 +335,7 @@ export interface SheetLimits {
  * touched, at their real positions. The original grid is never rewritten, so rows above
  * the header (notes), non-date columns ("Total", "Notes"), unrecognized cell text ("WFH")
  * and formulas stay as they are; new dates are appended as columns and new members as rows.
- * Cells dated after a member's last working day are never written.
+ * Cells dated after a member's last working day or before their start date are never written.
  * Returns no updates when the sheet already matches.
  */
 export function planSheetWrite(
@@ -333,7 +345,8 @@ export function planSheetWrite(
   entries: ScrumAttendanceEntry[],
   holidayDates: Set<string> = new Set(),
   limits?: SheetLimits,
-  lastDays?: ScrumMemberLastDays
+  lastDays?: ScrumMemberLastDays,
+  startDays?: ScrumMemberStartDays
 ): SheetRangeUpdate[] {
   const parsed = parseSheetRows(rows as string[][]);
   const hasContent = rows.some((r) => (r ?? []).some((c) => String(c ?? "").trim()));
@@ -403,7 +416,8 @@ export function planSheetWrite(
 
   for (const { member, row } of targets) {
     for (const { col, date } of dateColumns) {
-      if (!isMemberActiveOn(lastDays, member, date)) continue; // left the team: leave the cell as is
+      // Left the team, or not started yet: leave the cell as is.
+      if (!isMemberActiveOn(lastDays, member, date, startDays)) continue;
       const current = cellText(rows, row, col);
       if (!isOwnedCellText(current)) continue; // preserve raw text we don't understand
       const entry = byMemberDate.get(cellKey(member, date));
@@ -474,13 +488,18 @@ export function planScrumSync(input: {
   limits?: SheetLimits;
   /** member -> last working day; cells after it are neither imported nor written. */
   lastDays?: ScrumMemberLastDays;
+  /** member -> start date; cells before it are neither imported nor written. */
+  startDays?: ScrumMemberStartDays;
 }): ScrumSyncPlan {
-  const { members, attendance, holidayDates, rows, limits, lastDays } = input;
+  const { members, attendance, holidayDates, rows, limits, lastDays, startDays } = input;
   const sheet = parseSheetRows(rows as string[][]);
   const merged = mergeScrumWithSheet(
     members,
     attendance.filter((e) => !holidayDates.has(e.date)),
-    removeCellsAfterLastDay(removeDisallowedCells(removeHolidayCells(sheet, holidayDates)), lastDays)
+    removeCellsBeforeStartDay(
+      removeCellsAfterLastDay(removeDisallowedCells(removeHolidayCells(sheet, holidayDates)), lastDays),
+      startDays
+    )
   );
   const updates = planSheetWrite(
     rows,
@@ -489,7 +508,8 @@ export function planScrumSync(input: {
     merged.entries,
     holidayDates,
     limits,
-    lastDays
+    lastDays,
+    startDays
   );
   return { merged, updates };
 }

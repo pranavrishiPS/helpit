@@ -450,6 +450,20 @@ export async function setScrumMemberLastDay(
   return data;
 }
 
+/** Sets a roster member's start date (YYYY-MM-DD); null clears it. */
+export async function setScrumMemberStartDay(
+  name: string,
+  startDay: string | null
+): Promise<{ startDays: Record<string, string>; lastDays: Record<string, string> }> {
+  const res = await apiFetch("/api/scrum-attendance/members", {
+    method: "PATCH",
+    body: JSON.stringify({ name, startDay }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? "Failed to update start date");
+  return data;
+}
+
 export async function removeScrumMember(
   name: string,
   options: { deleteAttendance?: boolean } = {}

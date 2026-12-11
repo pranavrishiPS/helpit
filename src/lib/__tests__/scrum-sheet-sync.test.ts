@@ -11,6 +11,7 @@ import {
   parseStatusLabel,
   removeDisallowedCells,
   removeCellsAfterLastDay,
+  removeCellsBeforeStartDay,
   removeHolidayCells,
 } from "@/lib/scrum-sheet-sync";
 import type { ScrumAttendanceEntry } from "@/lib/types";
@@ -454,6 +455,57 @@ describe("last working day in sheet sync", () => {
       new Set(["2026-11-02"]),
       undefined,
       lastDays
+    );
+    expect(updates).toEqual([]);
+  });
+});
+
+describe("start date in sheet sync", () => {
+  const rows = [
+    ["Member", "6-Nov-26", "10-Nov-26"],
+    ["Pranav", "On time", "Late"],
+    ["Uttam", "Leave", "On time"],
+  ];
+  const startDays = { Uttam: "2026-11-10" };
+
+  it("drops sheet cells dated before a member's start date", () => {
+    const sheet = removeCellsBeforeStartDay(parseSheetRows(rows), startDays);
+    expect(sheet.cells).toEqual([
+      { member: "Pranav", date: "2026-11-06", status: "on_time" },
+      { member: "Pranav", date: "2026-11-10", status: "late" },
+      { member: "Uttam", date: "2026-11-10", status: "on_time" },
+    ]);
+  });
+
+  it("imports nothing before the start date and writes nothing there", () => {
+    const plan = planScrumSync({
+      members: ["Pranav", "Uttam"],
+      attendance: [],
+      holidayDates: new Set(),
+      rows,
+      startDays,
+    });
+    expect(plan.merged.members).toEqual(["Pranav", "Uttam"]);
+    expect(plan.merged.entries.filter((e) => e.member === "Uttam").map((e) => e.date)).toEqual([
+      "2026-11-10",
+    ]);
+    // Without the guard, sync would blank B3 (no app entry); it must leave it alone.
+    expect(plan.updates).toEqual([]);
+  });
+
+  it("does not write a holiday label into a new joiner's cell before their start date", () => {
+    const updates = planSheetWrite(
+      [
+        ["Member", "6-Nov-26"],
+        ["Uttam", ""],
+      ],
+      ["Uttam"],
+      ["2026-11-06"],
+      [],
+      new Set(["2026-11-06"]),
+      undefined,
+      undefined,
+      startDays
     );
     expect(updates).toEqual([]);
   });
