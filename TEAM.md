@@ -24,19 +24,27 @@ Slack mentions: `<@USERID>` (people) or `<!subteam^GROUPID>` (user groups).
 | Yogit Malethia | Dev | `U094JG86J5B` |
 | Uttam Katiyar | Dev | `U08TT62MAD8` |
 | Ayush Upadhyay | Dev | `U0A4E3EQW9Z` |
+| Banveen | Game Designer | |
+| Charvi | UX | |
+| Nidhin | UI | |
+| Jay | Product | |
+| H Gupta | Product | |
+| Satya | Dev | |
+| Chaitnya | QA | |
 
 ## By function
 
 - **GM** — Anup G
 - **Game Director / Product** — Amit Kumar Srivastava
 - **Producer** — Pranav Rishi
-- **Product** — Gunjan Kamboj, Pratyush Aryan, Mangesh
-- **UX** — Vrushali Patil, Sanyogita Jadhav
-- **Game Design** — Aryan Kulkarni
+- **Product** — Gunjan Kamboj, Pratyush Aryan, Mangesh, Jay, H Gupta
+- **UX** — Vrushali Patil, Sanyogita Jadhav, Charvi
+- **UI** — Nidhin
+- **Game Design** — Aryan Kulkarni, Banveen
 - **Art** — Althmash Shaikh
 - **Tech Art / Animation** — Nalini S
-- **Dev** — Yogit Malethia, Uttam Katiyar, Ayush Upadhyay
-- **QA** — Rohan Karir, Manvi Thakur
+- **Dev** — Yogit Malethia, Uttam Katiyar, Ayush Upadhyay, Satya
+- **QA** — Rohan Karir, Manvi Thakur, Chaitnya
 
 ## User groups
 
