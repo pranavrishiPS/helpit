@@ -15,6 +15,7 @@ export const SHEET_STATUS_LABELS: Record<ScrumStatus, string> = {
   late: "Late",
   leave: "Leave",
   first_half_off: "1st half off",
+  second_half_off: "2nd half off",
   other: "Other",
 };
 
@@ -28,6 +29,9 @@ const LABEL_TO_STATUS: Record<string, ScrumStatus> = {
   "first half off": "first_half_off",
   "1st half": "first_half_off",
   "half day": "first_half_off",
+  "2nd half off": "second_half_off",
+  "second half off": "second_half_off",
+  "2nd half": "second_half_off",
   other: "other",
   // legacy label from the original spreadsheet
   sit: "other",
@@ -197,7 +201,7 @@ export function removeHolidayCells(sheet: ParsedSheet, holidayDates: Set<string>
   return { ...sheet, cells: sheet.cells.filter((c) => !holidayDates.has(c.date)) };
 }
 
-/** Drops sheet cells whose status isn't allowed on that date (e.g. "1st half off" before its start date). */
+/** Drops sheet cells whose status isn't allowed on that date (e.g. "1st half off" / "2nd half off" before their start date). */
 export function removeDisallowedCells(sheet: ParsedSheet): ParsedSheet {
   return { ...sheet, cells: sheet.cells.filter((c) => isStatusAllowedOnDate(c.status, c.date)) };
 }

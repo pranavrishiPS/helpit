@@ -41,6 +41,18 @@ describe("statusesForDate", () => {
   it("keeps '1st half off' on an earlier date if an entry already uses it", () => {
     expect(statusesForDate("2026-09-30", "first_half_off")).toContain("first_half_off");
   });
+
+  it("hides '2nd half off' before 1 Oct 2026", () => {
+    expect(statusesForDate("2026-09-30")).not.toContain("second_half_off");
+  });
+
+  it("offers '2nd half off' from 1 Oct 2026", () => {
+    expect(statusesForDate("2026-10-01")).toContain("second_half_off");
+  });
+
+  it("keeps '2nd half off' on an earlier date if an entry already uses it", () => {
+    expect(statusesForDate("2026-09-30", "second_half_off")).toContain("second_half_off");
+  });
 });
 
 describe("computeScrumInsights", () => {
@@ -120,6 +132,20 @@ describe("computeScrumInsights", () => {
     expect(pranav.onTimeRate).toBe(100);
   });
 
+  it("counts '2nd half off' in total days but excludes it from the on-time rate", () => {
+    const entries = [
+      entry({ member: "Pranav", date: "2026-10-01", status: "on_time" }),
+      entry({ member: "Pranav", date: "2026-10-02", status: "second_half_off" }),
+      entry({ member: "Pranav", date: "2026-10-03", status: "first_half_off" }),
+    ];
+    const [pranav] = computeScrumInsights(["Pranav"], entries);
+    expect(pranav.secondHalfOff).toBe(1);
+    expect(pranav.firstHalfOff).toBe(1);
+    expect(pranav.totalDays).toBe(3);
+    expect(pranav.attendedDays).toBe(1);
+    expect(pranav.onTimeRate).toBe(100);
+  });
+
   it("includes roster members with zero logged days", () => {
     const insights = computeScrumInsights(["Aryan"], []);
     expect(insights).toEqual([
@@ -129,6 +155,7 @@ describe("computeScrumInsights", () => {
         late: 0,
         leave: 0,
         firstHalfOff: 0,
+        secondHalfOff: 0,
         totalDays: 0,
         attendedDays: 0,
         onTimeRate: null,

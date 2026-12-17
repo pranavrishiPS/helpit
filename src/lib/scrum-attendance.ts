@@ -1,20 +1,21 @@
 import type { ScrumAttendanceEntry, ScrumHoliday, ScrumStatus } from "./types";
 
-export const SCRUM_STATUSES: ScrumStatus[] = ["on_time", "late", "leave", "first_half_off", "other"];
+export const SCRUM_STATUSES: ScrumStatus[] = ["on_time", "late", "leave", "first_half_off", "second_half_off", "other"];
 
 export const SCRUM_STATUS_LABELS: Record<ScrumStatus, string> = {
   on_time: "On time",
   late: "Late",
   leave: "Leave",
   first_half_off: "1st half off",
+  second_half_off: "2nd half off",
   other: "Other",
 };
 
-/** First scrum date on which "1st half off" is offered as a status. */
+/** First scrum date on which "1st half off" / "2nd half off" are offered as statuses. */
 export const FIRST_HALF_OFF_START_DATE = "2026-10-01";
 
 /**
- * Statuses offered for a scrum date. "1st half off" only exists from
+ * Statuses offered for a scrum date. "1st half off" / "2nd half off" only exist from
  * FIRST_HALF_OFF_START_DATE onward, but is kept visible on an earlier date
  * if an entry already uses it (e.g. synced from the sheet).
  */
@@ -24,9 +25,10 @@ export function statusesForDate(date: string, current?: ScrumStatus): ScrumStatu
   );
 }
 
-/** Whether a status may be newly recorded for a scrum date ("1st half off" only from FIRST_HALF_OFF_START_DATE). */
+/** Whether a status may be newly recorded for a scrum date (half-day offs only from FIRST_HALF_OFF_START_DATE). */
 export function isStatusAllowedOnDate(status: ScrumStatus, date: string): boolean {
-  return status !== "first_half_off" || date >= FIRST_HALF_OFF_START_DATE;
+  const isHalfOff = status === "first_half_off" || status === "second_half_off";
+  return !isHalfOff || date >= FIRST_HALF_OFF_START_DATE;
 }
 
 export interface ScrumMemberInsight {
@@ -35,13 +37,14 @@ export interface ScrumMemberInsight {
   late: number;
   leave: number;
   firstHalfOff: number;
-  /** on_time + late + leave + first_half_off — the total tracked days this insight is out of. "Other" is excluded. */
+  secondHalfOff: number;
+  /** on_time + late + leave + first_half_off + second_half_off — the total tracked days this insight is out of. "Other" is excluded. */
   totalDays: number;
   /** on_time + late — scrums the member actually attended. Denominator for the on-time rate and the Late column. */
   attendedDays: number;
   /**
    * Percentage of attended (on_time/late) days the member was on time, 0-100.
-   * "Leave", "1st half off" and "other" days are excluded. null when attendedDays is 0.
+   * "Leave", "1st half off", "2nd half off" and "other" days are excluded. null when attendedDays is 0.
    */
   onTimeRate: number | null;
 }
@@ -59,6 +62,7 @@ export function computeScrumInsights(
     const late = memberEntries.filter((e) => e.status === "late").length;
     const leave = memberEntries.filter((e) => e.status === "leave").length;
     const firstHalfOff = memberEntries.filter((e) => e.status === "first_half_off").length;
+    const secondHalfOff = memberEntries.filter((e) => e.status === "second_half_off").length;
     const attendedDays = onTime + late;
 
     return {
@@ -67,7 +71,8 @@ export function computeScrumInsights(
       late,
       leave,
       firstHalfOff,
-      totalDays: onTime + late + leave + firstHalfOff,
+      secondHalfOff,
+      totalDays: onTime + late + leave + firstHalfOff + secondHalfOff,
       attendedDays,
       onTimeRate: attendedDays > 0 ? Math.round((onTime / attendedDays) * 100) : null,
     };

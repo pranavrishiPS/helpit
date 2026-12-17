@@ -262,7 +262,7 @@ export interface MailItem {
   gmailId?: string;
 }
 
-export type ScrumStatus = "on_time" | "late" | "leave" | "first_half_off" | "other";
+export type ScrumStatus = "on_time" | "late" | "leave" | "first_half_off" | "second_half_off" | "other";
 
 export interface ScrumAttendanceEntry {
   id: string;

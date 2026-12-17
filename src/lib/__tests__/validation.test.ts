@@ -93,6 +93,16 @@ describe("upsertScrumAttendanceSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("rejects '2nd half off' before 2026-10-01", () => {
+    const result = parseBody(upsertScrumAttendanceSchema, body("2026-09-30", "second_half_off"));
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts '2nd half off' from 2026-10-01", () => {
+    const result = parseBody(upsertScrumAttendanceSchema, body("2026-10-01", "second_half_off"));
+    expect(result.success).toBe(true);
+  });
+
   it("still accepts other statuses before 2026-10-01", () => {
     const result = parseBody(upsertScrumAttendanceSchema, body("2026-09-30", "late"));
     expect(result.success).toBe(true);

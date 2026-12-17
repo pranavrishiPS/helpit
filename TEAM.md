@@ -30,6 +30,7 @@ Slack mentions: `<@USERID>` (people) or `<!subteam^GROUPID>` (user groups).
 | Jay Pandya | Product | |
 | Harsh Gupta | Product | |
 | Satya Prakash Swain | Dev | |
+| Mayank Gupta | Dev | |
 | Chaitanya Navadge | QA | |
 
 ## By function
@@ -43,7 +44,7 @@ Slack mentions: `<@USERID>` (people) or `<!subteam^GROUPID>` (user groups).
 - **Game Design** — Aryan Kulkarni, Banveen Kaur
 - **Art** — Althmash Shaikh
 - **Tech Art / Animation** — Nalini S
-- **Dev** — Yogit Malethia, Uttam Katiyar, Ayush Upadhyay, Satya Prakash Swain
+- **Dev** — Yogit Malethia, Uttam Katiyar, Ayush Upadhyay, Satya Prakash Swain, Mayank Gupta
 - **QA** — Rohan Karir, Manvi Thakur, Chaitanya Navadge
 
 ## User groups

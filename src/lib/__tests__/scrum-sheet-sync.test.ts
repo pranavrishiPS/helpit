@@ -13,6 +13,7 @@ import {
   removeCellsAfterLastDay,
   removeCellsBeforeStartDay,
   removeHolidayCells,
+  SHEET_STATUS_LABELS,
 } from "@/lib/scrum-sheet-sync";
 import type { ScrumAttendanceEntry } from "@/lib/types";
 
@@ -39,6 +40,19 @@ describe("parseStatusLabel", () => {
     expect(parseStatusLabel("1st Half Off")).toBe("first_half_off");
     expect(parseStatusLabel("First half off")).toBe("first_half_off");
     expect(parseStatusLabel("Half day")).toBe("first_half_off");
+  });
+
+  it("parses the '2nd half off' label and its aliases", () => {
+    expect(parseStatusLabel("2nd half off")).toBe("second_half_off");
+    expect(parseStatusLabel("2nd Half Off")).toBe("second_half_off");
+    expect(parseStatusLabel(" 2ND HALF OFF ")).toBe("second_half_off");
+    expect(parseStatusLabel("Second half off")).toBe("second_half_off");
+    expect(parseStatusLabel("2nd half")).toBe("second_half_off");
+  });
+
+  it("writes '2nd half off' back with the exact sheet label", () => {
+    expect(SHEET_STATUS_LABELS.second_half_off).toBe("2nd half off");
+    expect(parseStatusLabel(SHEET_STATUS_LABELS.second_half_off)).toBe("second_half_off");
   });
 
   it("maps the legacy SIT label to other", () => {
@@ -245,6 +259,24 @@ describe("removeDisallowedCells", () => {
     expect(removeDisallowedCells(sheet).cells).toEqual([
       { member: "Pranav", date: "2026-09-30", status: "late" },
       { member: "Pranav", date: "2026-10-01", status: "first_half_off" },
+    ]);
+  });
+});
+
+describe("removeDisallowedCells for '2nd half off'", () => {
+  it("drops '2nd half off' cells before 2026-10-01 and keeps everything else", () => {
+    const sheet = {
+      members: ["Pranav"],
+      dates: ["2026-09-30", "2026-10-01"],
+      cells: [
+        { member: "Pranav", date: "2026-09-30", status: "second_half_off" as const },
+        { member: "Pranav", date: "2026-09-30", status: "late" as const },
+        { member: "Pranav", date: "2026-10-01", status: "second_half_off" as const },
+      ],
+    };
+    expect(removeDisallowedCells(sheet).cells).toEqual([
+      { member: "Pranav", date: "2026-09-30", status: "late" },
+      { member: "Pranav", date: "2026-10-01", status: "second_half_off" },
     ]);
   });
 });

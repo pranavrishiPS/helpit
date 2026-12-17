@@ -54,6 +54,7 @@ const STATUS_PILL_CLASSES: Record<ScrumStatus, string> = {
   late: "bg-caution-soft text-caution border-caution/40",
   leave: "bg-info-soft text-info border-info/40",
   first_half_off: "bg-accent-soft text-accent border-accent/40",
+  second_half_off: "bg-accent-soft text-accent border-accent/40",
   other: "bg-surface-3 text-foreground border-border-strong",
 };
 
@@ -62,6 +63,7 @@ const CALENDAR_STATUS_CLASSES: Record<ScrumStatus, string> = {
   late: "bg-caution-soft text-caution",
   leave: "bg-info-soft text-info",
   first_half_off: "bg-accent-soft text-accent",
+  second_half_off: "bg-accent-soft text-accent",
   other: "bg-surface-3 text-foreground",
 };
 
@@ -694,7 +696,7 @@ export function ScrumAttendanceBoard({
           <EmptyState compact icon={BarChart3} title="No attendance logged this month." />
         ) : (
           <div className={tableClasses.wrapper}>
-            <table className="w-full min-w-[420px] text-left text-xs">
+            <table className="w-full min-w-[480px] text-left text-xs">
               <thead>
                 <tr className={tableClasses.headRow}>
                   <th className={tableClasses.cell}>Member</th>
@@ -702,6 +704,7 @@ export function ScrumAttendanceBoard({
                   <th className={cn(tableClasses.cell, "text-right")}>Late</th>
                   <th className={cn(tableClasses.cell, "text-right")}>Leave</th>
                   <th className={cn(tableClasses.cell, "text-right")}>1st half off</th>
+                  <th className={cn(tableClasses.cell, "text-right")}>2nd half off</th>
                 </tr>
               </thead>
               <tbody>
@@ -731,6 +734,9 @@ export function ScrumAttendanceBoard({
                     </td>
                     <td className={cn(tableClasses.cell, "text-right tabular-nums text-muted")}>
                       {row.firstHalfOff}/{row.totalDays}
+                    </td>
+                    <td className={cn(tableClasses.cell, "text-right tabular-nums text-muted")}>
+                      {row.secondHalfOff}/{row.totalDays}
                     </td>
                   </tr>
                 ))}
