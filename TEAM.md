@@ -18,33 +18,33 @@ Slack mentions: `<@USERID>` (people) or `<!subteam^GROUPID>` (user groups).
 | Nalini S | Tech Art / Animation | `U08TC3QEFB9` |
 | Gunjan Kamboj | Product | `U0B8QK0QMRS` |
 | Pratyush Aryan | Product | `U0B3WL4F0KX` |
-| Mangesh | Product | `U08TC3S024X` |
+| Mangesh Singh | Product | `U08TC3S024X` |
 | Rohan Karir | QA | `U08TT5VN15G` |
 | Manvi Thakur | QA | `U08TJQTRCGN` |
 | Yogit Malethia | Dev | `U094JG86J5B` |
 | Uttam Katiyar | Dev | `U08TT62MAD8` |
 | Ayush Upadhyay | Dev | `U0A4E3EQW9Z` |
-| Banveen | Game Designer | |
-| Charvi | UX | |
-| Nidhin | UI | |
-| Jay | Product | |
-| H Gupta | Product | |
-| Satya | Dev | |
-| Chaitnya | QA | |
+| Banveen Kaur | Game Designer | |
+| Charvi Golechha | UX | |
+| Nidhin K | UI | |
+| Jay Pandya | Product | |
+| Harsh Gupta | Product | |
+| Satya Prakash Swain | Dev | |
+| Chaitanya Navadge | QA | |
 
 ## By function
 
 - **GM** — Anup G
 - **Game Director / Product** — Amit Kumar Srivastava
 - **Producer** — Pranav Rishi
-- **Product** — Gunjan Kamboj, Pratyush Aryan, Mangesh, Jay, H Gupta
-- **UX** — Vrushali Patil, Sanyogita Jadhav, Charvi
-- **UI** — Nidhin
-- **Game Design** — Aryan Kulkarni, Banveen
+- **Product** — Gunjan Kamboj, Pratyush Aryan, Mangesh Singh, Jay Pandya, Harsh Gupta
+- **UX** — Vrushali Patil, Sanyogita Jadhav, Charvi Golechha
+- **UI** — Nidhin K
+- **Game Design** — Aryan Kulkarni, Banveen Kaur
 - **Art** — Althmash Shaikh
 - **Tech Art / Animation** — Nalini S
-- **Dev** — Yogit Malethia, Uttam Katiyar, Ayush Upadhyay, Satya
-- **QA** — Rohan Karir, Manvi Thakur, Chaitnya
+- **Dev** — Yogit Malethia, Uttam Katiyar, Ayush Upadhyay, Satya Prakash Swain
+- **QA** — Rohan Karir, Manvi Thakur, Chaitanya Navadge
 
 ## User groups
 

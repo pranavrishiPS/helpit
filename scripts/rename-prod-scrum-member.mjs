@@ -88,12 +88,18 @@ for (const e of attendance) {
   }
 }
 
-const lastDays = { ...(store.scrumMemberLastDays ?? {}) };
-for (const key of Object.keys(lastDays)) {
-  if (!isFrom(key)) continue;
-  if (!Object.keys(lastDays).some(isTo)) lastDays[toName] = lastDays[key];
-  delete lastDays[key];
+// Move a per-member date map (last day / start date) to the new name, keeping any the new name already has.
+function moveDates(map) {
+  const out = { ...(map ?? {}) };
+  for (const key of Object.keys(out)) {
+    if (!isFrom(key)) continue;
+    if (!Object.keys(out).some(isTo)) out[toName] = out[key];
+    delete out[key];
+  }
+  return out;
 }
+const lastDays = moveDates(store.scrumMemberLastDays);
+const startDays = moveDates(store.scrumMemberStartDays);
 
 console.log(`Store: ${local ? localFile : "production"}`);
 console.log(`Roster before: ${members.join(", ")}`);
@@ -110,7 +116,7 @@ if (!apply) {
 }
 
 const next = JSON.stringify(
-  { ...store, scrumMembers: nextMembers, scrumAttendance: nextAttendance, scrumMemberLastDays: lastDays },
+  { ...store, scrumMembers: nextMembers, scrumAttendance: nextAttendance, scrumMemberLastDays: lastDays, scrumMemberStartDays: startDays },
   null,
   2
 );
