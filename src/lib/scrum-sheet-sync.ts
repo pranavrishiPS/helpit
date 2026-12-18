@@ -295,8 +295,12 @@ export function mergeScrumWithSheet(
     if (!sheetKeys.has(key)) merged.push(entry);
   }
 
-  const members = [...new Set([...appMembers, ...sheet.members])];
-  if (members.length !== appMembers.length) changed = true;
+  // The roster follows the sheet's row order (so grouping rows there groups the app's list);
+  // app-only members (not in the sheet) keep their place after them.
+  const members = [...new Set([...sheet.members, ...appMembers])];
+  if (members.length !== appMembers.length || members.some((m, i) => m !== appMembers[i])) {
+    changed = true;
+  }
 
   return { members, entries: merged, changed };
 }

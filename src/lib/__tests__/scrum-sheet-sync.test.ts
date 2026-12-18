@@ -243,6 +243,20 @@ describe("mergeScrumWithSheet", () => {
     expect(result.changed).toBe(false);
     expect(result.entries[0]).toBe(appEntries[0]);
   });
+
+  it("orders the roster by the sheet's rows, keeping app-only members after them", () => {
+    const sheet = { members: ["Rohan", "Pranav", "Ayush"], dates: [], cells: [] };
+    const result = mergeScrumWithSheet(["Pranav", "Vrushali", "Rohan", "Ayush"], [], sheet);
+    expect(result.members).toEqual(["Rohan", "Pranav", "Ayush", "Vrushali"]);
+    expect(result.changed).toBe(true);
+  });
+
+  it("does not flag a change when the roster already matches the sheet order", () => {
+    const sheet = { members: ["Pranav", "Rohan"], dates: [], cells: [] };
+    const result = mergeScrumWithSheet(["Pranav", "Rohan", "Vrushali"], [], sheet);
+    expect(result.members).toEqual(["Pranav", "Rohan", "Vrushali"]);
+    expect(result.changed).toBe(false);
+  });
 });
 
 describe("removeDisallowedCells", () => {
