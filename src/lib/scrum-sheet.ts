@@ -7,8 +7,11 @@ import {
   type ScrumSheetTokens,
 } from "@/lib/scrum-sheet-store";
 import {
+  columnLetter,
+  formatSheetDate,
   hasMemberHeaderWithoutDates,
   parseSheetRows,
+  planDateColumnInserts,
   planScrumSync,
   type ScrumSyncPlan,
 } from "@/lib/scrum-sheet-sync";
@@ -197,9 +200,10 @@ export async function syncScrumSheet(): Promise<{ membersSynced: number; entries
   const sheets = google.sheets({ version: "v4", auth: client });
 
   // Only the "Scrum" tab is read or written; other tabs are never touched.
-  const meta = await sheets.spreadsheets.get({ spreadsheetId, fields: "sheets.properties.title" });
+  const meta = await sheets.spreadsheets.get({ spreadsheetId, fields: "sheets.properties(title,sheetId)" });
   const titles = (meta.data.sheets ?? []).map((sh) => sh.properties?.title ?? "").filter(Boolean);
   const tab = pickScrumTab(titles);
+  const tabSheetId = meta.data.sheets?.find((sh) => sh.properties?.title === tab)?.properties?.sheetId;
   if (!tab) {
     throw new UserFacingError(
       `Couldn't find a tab named "${SCRUM_TAB}" in the sheet — nothing was changed. Rename the attendance tab to "${SCRUM_TAB}" and sync again.`
@@ -207,13 +211,47 @@ export async function syncScrumSheet(): Promise<{ membersSynced: number; entries
   }
   const inTab = (range: string) => `${quoteSheetName(tab)}!${range}`;
 
-  const read = await sheets.spreadsheets.values.get({
-    spreadsheetId,
-    range: inTab(SHEET_RANGE),
-    valueRenderOption: "FORMATTED_VALUE",
-  });
+  const readRows = async () =>
+    ((
+      await sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: inTab(SHEET_RANGE),
+        valueRenderOption: "FORMATTED_VALUE",
+      })
+    ).data.values ?? []) as string[][];
 
-  const rows = (read.data.values ?? []) as string[][];
+  let rows = await readRows();
+
+  // A day logged late (older than the sheet's newest date column) gets a column inserted in
+  // date order rather than appended at the end. Inserted columns copy the formatting and
+  // dropdowns of the column before them; the values are filled in by the normal write below.
+  if (tabSheetId != null) {
+    const inserts = planDateColumnInserts(rows, (store.scrumAttendance ?? []).map((e) => e.date));
+    if (inserts.length > 0) {
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          requests: inserts.map((ins) => ({
+            insertDimension: {
+              range: { sheetId: tabSheetId, dimension: "COLUMNS", startIndex: ins.col, endIndex: ins.col + 1 },
+              inheritFromBefore: true,
+            },
+          })),
+        },
+      });
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          valueInputOption: "RAW",
+          data: inserts.map((ins) => ({
+            range: inTab(`${columnLetter(ins.col)}${ins.headerRow + 1}`),
+            values: [[formatSheetDate(ins.date)]],
+          })),
+        },
+      });
+      rows = await readRows();
+    }
+  }
   const parsedSheet = parseSheetRows(rows);
 
   if (rows.length > 1 && parsedSheet.dates.length === 0 && !hasMemberHeaderWithoutDates(rows)) {

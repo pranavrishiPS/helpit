@@ -479,6 +479,47 @@ export function planSheetWrite(
   return result;
 }
 
+/** A blank column to insert into the sheet so a date lands in date order (0-based column index). */
+export interface DateColumnInsert {
+  col: number;
+  date: string;
+  /** 0-based row of the date header. */
+  headerRow: number;
+}
+
+/**
+ * Dates missing from the sheet that fall before its last date column (e.g. a day logged late)
+ * would otherwise be appended after the newest date. Returns where to insert a column for each,
+ * in the order to apply them (each index already accounts for the inserts before it).
+ * Dates after the last date column are left to planSheetWrite, which appends them.
+ */
+export function planDateColumnInserts(rows: (string | null | undefined)[][], dates: string[]): DateColumnInsert[] {
+  const parsed = parseSheetRows(rows as string[][]);
+  if (parsed.headerRowIndex === undefined) return [];
+  const headerRow = parsed.headerRowIndex;
+
+  const columns: { col: number; date: string }[] = [];
+  for (let c = 1; c < (rows[headerRow]?.length ?? 0); c++) {
+    const d = parseSheetDate(cellText(rows, headerRow, c));
+    if (d) columns.push({ col: c, date: d });
+  }
+  if (columns.length === 0) return [];
+
+  const known = new Set(columns.map((c) => c.date));
+  const inserts: DateColumnInsert[] = [];
+  for (const date of [...new Set(dates)].sort()) {
+    if (known.has(date)) continue;
+    const next = columns.filter((c) => c.date > date).sort((a, b) => a.col - b.col)[0];
+    if (!next) continue; // newer than every column: appended at the end as before
+    const col = next.col;
+    for (const c of columns) if (c.col >= col) c.col += 1;
+    columns.push({ col, date });
+    known.add(date);
+    inserts.push({ col, date, headerRow });
+  }
+  return inserts;
+}
+
 export interface ScrumSyncPlan {
   merged: ScrumSheetMergeResult;
   updates: SheetRangeUpdate[];

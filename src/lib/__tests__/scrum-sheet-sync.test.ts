@@ -5,6 +5,7 @@ import {
   mergeScrumWithSheet,
   columnLetter,
   parseSheetDate,
+  planDateColumnInserts,
   planScrumSync,
   planSheetWrite,
   parseSheetRows,
@@ -554,5 +555,34 @@ describe("start date in sheet sync", () => {
       startDays
     );
     expect(updates).toEqual([]);
+  });
+});
+
+describe("planDateColumnInserts", () => {
+  const rows = [
+    ["Member", "14-Dec-26", "16-Dec-26", "18-Dec-26", "Notes"],
+    ["Pranav", "On time", "On time", "Late", ""],
+  ];
+
+  it("inserts a late-logged day before the next newer date column", () => {
+    expect(planDateColumnInserts(rows, ["2026-12-14", "2026-12-15"])).toEqual([
+      { col: 2, date: "2026-12-15", headerRow: 0 },
+    ]);
+  });
+
+  it("accounts for earlier inserts when several days are missing", () => {
+    expect(planDateColumnInserts(rows, ["2026-12-17", "2026-12-15", "2026-12-13"])).toEqual([
+      { col: 1, date: "2026-12-13", headerRow: 0 },
+      { col: 3, date: "2026-12-15", headerRow: 0 },
+      { col: 5, date: "2026-12-17", headerRow: 0 },
+    ]);
+  });
+
+  it("leaves dates newer than every column to be appended", () => {
+    expect(planDateColumnInserts(rows, ["2026-12-21", "2026-12-16"])).toEqual([]);
+  });
+
+  it("does nothing when the sheet has no date header yet", () => {
+    expect(planDateColumnInserts([["Member"], ["Pranav"]], ["2026-12-15"])).toEqual([]);
   });
 });
