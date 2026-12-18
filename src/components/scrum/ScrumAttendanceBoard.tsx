@@ -35,7 +35,10 @@ import {
   insightMembersForMonth,
   lastDayFor,
   listAttendanceMonths,
-  listScrumDates,
+  isMemberActiveOn,
+  isScrumWorkday,
+  scrumDateStrip,
+  scrumDayGap,
   startDayFor,
   statusesForDate,
 } from "@/lib/scrum-attendance";
@@ -92,28 +95,30 @@ function PillGroup({
 }) {
   if (options.length === 0) return null;
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
-      <span className="w-12 text-[11px] font-semibold uppercase tracking-[0.06em] text-subtle sm:w-auto">
+    <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs font-bold uppercase tracking-[0.06em] text-muted">
         {label}
       </span>
-      {options.map((status) => (
-        <button
-          key={status}
-          type="button"
-          onClick={() => onPick(status)}
-          aria-pressed={selected === status}
-          className={cn(
-            "h-8 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-1",
-            selected === status
-              ? STATUS_PILL_CLASSES[status]
-              : "border-border bg-card text-muted hover:bg-surface-2 hover:text-foreground"
-          )}
-        >
-          {status === "leave" || status === "first_half_off" || status === "second_half_off"
-            ? LEAVE_GROUP_LABELS[status]
-            : SCRUM_STATUS_LABELS[status]}
-        </button>
-      ))}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {options.map((status) => (
+          <button
+            key={status}
+            type="button"
+            onClick={() => onPick(status)}
+            aria-pressed={selected === status}
+            className={cn(
+              "h-8 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-1",
+              selected === status
+                ? STATUS_PILL_CLASSES[status]
+                : "border-border bg-card text-muted hover:bg-surface-2 hover:text-foreground"
+            )}
+          >
+            {status === "leave" || status === "first_half_off" || status === "second_half_off"
+              ? LEAVE_GROUP_LABELS[status]
+              : SCRUM_STATUS_LABELS[status]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -135,14 +140,14 @@ function StatusPills({
     ...(value.halfDay ? [value.halfDay] : []),
   ]);
   return (
-    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1.5 sm:basis-auto">
+    <div className="flex basis-full flex-wrap items-stretch gap-x-4 gap-y-2 sm:basis-auto">
       <PillGroup
         label="Scrum"
         options={SCRUM_GROUP_STATUSES.filter((s) => offered.has(s))}
         selected={selected.scrum}
         onPick={(pick) => onChange(applyScrumPick(value, pick))}
       />
-      <span className="hidden h-6 w-px bg-border sm:block" aria-hidden />
+      <span className="hidden w-px self-stretch bg-border sm:block" aria-hidden />
       <PillGroup
         label="Leaves"
         options={LEAVE_GROUP_STATUSES.filter((s) => offered.has(s))}
@@ -206,7 +211,29 @@ export function ScrumAttendanceBoard({
     () => entriesForDate(entries, selectedDate),
     [entries, selectedDate]
   );
-  const recentDates = useMemo(() => listScrumDates(entries).slice(0, 10), [entries]);
+  // Recent workdays (logged or not) plus recently logged dates, so forgotten days show up.
+  const todayKey = todayIso();
+  const recentDates = useMemo(
+    () => scrumDateStrip(entries, holidays, todayKey),
+    [entries, holidays, todayKey]
+  );
+  // Incomplete workdays (from saved data) for the strip's red dots and the selected-date hint.
+  const dayGaps = useMemo(() => {
+    const opts = {
+      members,
+      entries,
+      holidays,
+      today: todayKey,
+      lastDays: memberLastDays,
+      startDays: memberStartDays,
+    };
+    const map = new Map<string, ReturnType<typeof scrumDayGap>>();
+    for (const date of new Set([...recentDates, selectedDate])) {
+      map.set(date, scrumDayGap(date, opts));
+    }
+    return map;
+  }, [members, entries, holidays, todayKey, memberLastDays, memberStartDays, recentDates, selectedDate]);
+  const selectedGap = dayGaps.get(selectedDate) ?? null;
 
   const monthKey = format(selectedMonth, "yyyy-MM");
   const monthOptions = useMemo(() => {
@@ -467,24 +494,48 @@ export function ScrumAttendanceBoard({
           <FieldError className="mb-3 mt-0">{saveError}</FieldError>
         )}
 
+        {selectedGap && (
+          <p className="-mt-1 mb-3 flex items-center gap-1.5 text-xs font-medium text-danger">
+            <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
+            {selectedGap.nothingLogged
+              ? "Nothing logged for this day"
+              : `Not logged yet: ${selectedGap.missing.join(", ")}`}
+          </p>
+        )}
+
         {recentDates.length > 0 && (
           <div className="no-scrollbar mb-4 flex gap-1.5 overflow-x-auto">
-            {recentDates.map((date) => (
-              <button
-                key={date}
-                type="button"
-                onClick={() => setSelectedDate(date)}
-                aria-pressed={date === selectedDate}
-                className={cn(
-                  "h-7 shrink-0 rounded-full px-3 text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal",
-                  date === selectedDate
-                    ? "bg-accent text-on-fill"
-                    : "bg-surface-2 text-muted ring-1 ring-inset ring-border hover:text-foreground"
-                )}
-              >
-                {format(parseISO(date), "d MMM")}
-              </button>
-            ))}
+            {recentDates.map((date) => {
+              const label = format(parseISO(date), "d MMM");
+              const gap = dayGaps.get(date);
+              const gapLabel = gap
+                ? `${label} — ${gap.nothingLogged ? "nothing logged" : `missing: ${gap.missing.join(", ")}`}`
+                : undefined;
+              return (
+                <button
+                  key={date}
+                  type="button"
+                  onClick={() => setSelectedDate(date)}
+                  aria-pressed={date === selectedDate}
+                  aria-label={gapLabel}
+                  title={gapLabel}
+                  className={cn(
+                    "relative h-7 shrink-0 rounded-full px-3 text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal",
+                    date === selectedDate
+                      ? "bg-accent text-on-fill"
+                      : "bg-surface-2 text-muted ring-1 ring-inset ring-border hover:text-foreground"
+                  )}
+                >
+                  {label}
+                  {gap && (
+                    <span
+                      aria-hidden
+                      className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-danger ring-2 ring-card"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -891,13 +942,19 @@ export function ScrumAttendanceBoard({
                     const holiday = holidayForDate(holidays, day.key);
                     const today = isCalendarDayToday(day);
                     const mutedOutOfMonth = !day.inMonth;
+                    // Workday the member was on the team for but has no entry.
+                    const missing =
+                      !mutedOutOfMonth &&
+                      !dayEntry &&
+                      isScrumWorkday(day.key, holidays, todayKey) &&
+                      isMemberActiveOn(memberLastDays, selectedMember, day.key, memberStartDays);
 
                     return (
                       <div
                         key={day.key}
-                        title={dayEntry?.note ?? holiday?.label}
+                        title={dayEntry?.note ?? holiday?.label ?? (missing ? "Not logged" : undefined)}
                         className={cn(
-                          "flex min-h-[3.25rem] flex-col gap-1 border-r border-border p-1.5 last:border-r-0",
+                          "relative flex min-h-[3.25rem] flex-col gap-1 border-r border-border p-1.5 last:border-r-0",
                           mutedOutOfMonth ? "bg-surface-2/40" : "bg-card",
                           today && "bg-pop-soft/50"
                         )}
@@ -913,6 +970,13 @@ export function ScrumAttendanceBoard({
                         >
                           {format(day.date, "d")}
                         </span>
+                        {missing && (
+                          <span
+                            role="img"
+                            aria-label="Not logged"
+                            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger"
+                          />
+                        )}
                         {!mutedOutOfMonth && (
                           <span
                             className={cn(

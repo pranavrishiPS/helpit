@@ -16,6 +16,12 @@ import {
   holidayForDate,
   listAttendanceMonths,
   listScrumDates,
+  isWeekdayIso,
+  isScrumWorkday,
+  missingMembersOn,
+  scrumDayGap,
+  recentScrumWorkdays,
+  scrumDateStrip,
   applyScrumPick,
   canHaveHalfDay,
   halfDayOf,
@@ -449,5 +455,98 @@ describe("applyScrumPick", () => {
     });
     expect(selectedPickerOptions({ status: "on_time" })).toEqual({ scrum: "on_time", leave: undefined });
     expect(selectedPickerOptions({ status: "leave" })).toEqual({ leave: "leave" });
+  });
+});
+
+describe("missing attendance (red jewel)", () => {
+  // 2026-12-18 is a Friday; 19/20 are the weekend; 14 is Monday.
+  const today = "2026-12-18";
+  const members = ["Asha", "Ben", "Cara"];
+  const holidays = [{ date: "2026-12-16", label: "Fest" }];
+
+  it("treats only Mon–Fri as weekdays", () => {
+    expect(isWeekdayIso("2026-12-14")).toBe(true);
+    expect(isWeekdayIso("2026-12-18")).toBe(true);
+    expect(isWeekdayIso("2026-12-19")).toBe(false);
+    expect(isWeekdayIso("2026-12-20")).toBe(false);
+  });
+
+  it("excludes weekends, holidays and future dates from workdays", () => {
+    expect(isScrumWorkday("2026-12-18", holidays, today)).toBe(true);
+    expect(isScrumWorkday("2026-12-19", holidays, today)).toBe(false);
+    expect(isScrumWorkday("2026-12-16", holidays, today)).toBe(false);
+    expect(isScrumWorkday("2026-12-21", holidays, today)).toBe(false);
+  });
+
+  it("lists active members with no entry, any status counting as logged", () => {
+    const entries = [
+      entry({ date: "2026-12-17", member: "asha", status: "leave" }),
+      entry({ date: "2026-12-17", member: "Ben", status: "other" }),
+    ];
+    expect(missingMembersOn(members, entries, "2026-12-17")).toEqual(["Cara"]);
+  });
+
+  it("respects start and last days", () => {
+    const entries = [entry({ date: "2026-12-15", member: "Ben", status: "on_time" })];
+    expect(
+      missingMembersOn(members, entries, "2026-12-15", { Asha: "2026-12-14" }, { Cara: "2026-12-16" })
+    ).toEqual([]);
+    expect(
+      missingMembersOn(members, entries, "2026-12-14", { Asha: "2026-12-14" }, { Cara: "2026-12-16" })
+    ).toEqual(["Asha", "Ben"]);
+  });
+
+  it("reports every active member when nothing is logged", () => {
+    const gap = scrumDayGap("2026-12-17", { members, entries: [], holidays, today });
+    expect(gap).toEqual({ missing: members, nothingLogged: true });
+  });
+
+  it("returns null for complete days, weekends, holidays and future dates", () => {
+    const full = members.map((m) => entry({ date: "2026-12-17", member: m, status: "on_time" }));
+    const opts = { members, entries: full, holidays, today };
+    expect(scrumDayGap("2026-12-17", opts)).toBeNull();
+    expect(scrumDayGap("2026-12-19", opts)).toBeNull();
+    expect(scrumDayGap("2026-12-16", opts)).toBeNull();
+    expect(scrumDayGap("2026-12-21", opts)).toBeNull();
+  });
+
+  it("flags a partial day without calling it nothing logged", () => {
+    const entries = [entry({ date: "2026-12-17", member: "Asha", status: "late" })];
+    expect(scrumDayGap("2026-12-17", { members, entries, holidays, today })).toEqual({
+      missing: ["Ben", "Cara"],
+      nothingLogged: false,
+    });
+  });
+
+  it("returns null when no one is active on the date", () => {
+    expect(
+      scrumDayGap("2026-12-17", { members, entries: [], holidays, today, startDays: { Asha: "2027-01-01", Ben: "2027-01-01", Cara: "2027-01-01" } })
+    ).toBeNull();
+  });
+
+  it("walks back over weekends and holidays for recent workdays", () => {
+    expect(recentScrumWorkdays(today, holidays, 5)).toEqual([
+      "2026-12-18",
+      "2026-12-17",
+      "2026-12-15",
+      "2026-12-14",
+      "2026-12-11",
+    ]);
+    // Starting on a weekend skips it.
+    expect(recentScrumWorkdays("2026-12-20", [], 1)).toEqual(["2026-12-18"]);
+  });
+
+  it("builds a de-duplicated, newest-first, capped date strip", () => {
+    const entries = [
+      entry({ date: "2026-12-18", member: "Asha" }),
+      entry({ date: "2026-12-12", member: "Asha" }), // Saturday with data still shows
+      entry({ date: "2026-11-02", member: "Asha" }),
+    ];
+    const strip = scrumDateStrip(entries, holidays, today, { workdays: 3, logged: 10, max: 15 });
+    expect(strip).toEqual(["2026-12-18", "2026-12-17", "2026-12-15", "2026-12-12", "2026-11-02"]);
+    expect(scrumDateStrip(entries, holidays, today, { workdays: 3, logged: 10, max: 2 })).toEqual([
+      "2026-12-18",
+      "2026-12-17",
+    ]);
   });
 });

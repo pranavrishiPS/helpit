@@ -300,3 +300,104 @@ export function withoutStartDay(
 ): ScrumMemberStartDays {
   return withoutLastDay(startDays, member);
 }
+
+/** True for Mon–Fri dates (YYYY-MM-DD), read as a calendar date with no timezone shift. */
+export function isWeekdayIso(date: string): boolean {
+  const [y, m, d] = date.split("-").map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return day >= 1 && day <= 5;
+}
+
+/**
+ * A scrum workday: Mon–Fri, not a marked scrum holiday, and not after `today`
+ * (the caller's local date, YYYY-MM-DD).
+ */
+export function isScrumWorkday(date: string, holidays: ScrumHoliday[], today: string): boolean {
+  return date <= today && isWeekdayIso(date) && !holidayForDate(holidays, date);
+}
+
+/**
+ * Active members (start/last days respected) with no attendance entry on `date`.
+ * Any entry counts, whatever its status; names match case-insensitively. Roster order.
+ */
+export function missingMembersOn(
+  members: string[],
+  entries: ScrumAttendanceEntry[],
+  date: string,
+  lastDays?: ScrumMemberLastDays,
+  startDays?: ScrumMemberStartDays
+): string[] {
+  const logged = new Set(
+    entriesForDate(entries, date).map((e) => e.member.trim().toLowerCase())
+  );
+  return activeMembersOn(members, lastDays, date, startDays).filter(
+    (m) => !logged.has(m.trim().toLowerCase())
+  );
+}
+
+export interface ScrumDayGap {
+  /** Active members with no entry on the date. Never empty. */
+  missing: string[];
+  /** True when no entry at all was logged for the date. */
+  nothingLogged: boolean;
+}
+
+/**
+ * Why a date is incomplete, or null when it isn't: weekends, holidays, future dates
+ * and days where every active member has an entry all return null.
+ */
+export function scrumDayGap(
+  date: string,
+  opts: {
+    members: string[];
+    entries: ScrumAttendanceEntry[];
+    holidays: ScrumHoliday[];
+    today: string;
+    lastDays?: ScrumMemberLastDays;
+    startDays?: ScrumMemberStartDays;
+  }
+): ScrumDayGap | null {
+  if (!isScrumWorkday(date, opts.holidays, opts.today)) return null;
+  const missing = missingMembersOn(opts.members, opts.entries, date, opts.lastDays, opts.startDays);
+  if (missing.length === 0) return null;
+  return { missing, nothingLogged: entriesForDate(opts.entries, date).length === 0 };
+}
+
+/** One YYYY-MM-DD step back, as a calendar date (no timezone shift). */
+function previousIsoDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+/** The last `count` scrum workdays on or before `today`, most recent first. */
+export function recentScrumWorkdays(
+  today: string,
+  holidays: ScrumHoliday[],
+  count: number
+): string[] {
+  const days: string[] = [];
+  let date = today;
+  // Bounded walk back so a pathological holiday list can't loop forever.
+  for (let i = 0; days.length < count && i < count * 7 + 60; i++) {
+    if (isScrumWorkday(date, holidays, today)) days.push(date);
+    date = previousIsoDay(date);
+  }
+  return days;
+}
+
+/**
+ * Dates for the quick-pick strip: the last `workdays` workdays up to today plus the
+ * `logged` most recent dates with data, de-duplicated, newest first, capped at `max`.
+ */
+export function scrumDateStrip(
+  entries: ScrumAttendanceEntry[],
+  holidays: ScrumHoliday[],
+  today: string,
+  { workdays = 10, logged = 10, max = 15 }: { workdays?: number; logged?: number; max?: number } = {}
+): string[] {
+  const dates = new Set([
+    ...recentScrumWorkdays(today, holidays, workdays),
+    ...listScrumDates(entries).slice(0, logged),
+  ]);
+  return [...dates].sort().reverse().slice(0, max);
+}
