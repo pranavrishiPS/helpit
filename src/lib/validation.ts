@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   FIRST_HALF_OFF_START_DATE,
   SCRUM_STATUS_LABELS,
+  canHaveHalfDay,
   isStatusAllowedOnDate,
 } from "./scrum-attendance";
 import {
@@ -339,6 +340,8 @@ export const deleteOutingExpenseSchema = z.object({
 
 export const scrumStatusSchema = z.enum(["on_time", "late", "leave", "first_half_off", "second_half_off", "other"]);
 
+export const scrumHalfDaySchema = z.enum(["first_half_off", "second_half_off"]);
+
 export const scrumDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const upsertScrumAttendanceSchema = z.object({
@@ -348,6 +351,7 @@ export const upsertScrumAttendanceSchema = z.object({
       z.object({
         member: z.string().min(1).max(100),
         status: scrumStatusSchema,
+        halfDay: scrumHalfDaySchema.optional(),
         note: z.string().max(500).optional(),
       })
     )
@@ -374,14 +378,36 @@ export const upsertScrumAttendanceSchema = z.object({
         message: `"${SCRUM_STATUS_LABELS[entry.status]}" isn't available before ${FIRST_HALF_OFF_START_DATE}`,
       });
     }
+    if (entry.halfDay) {
+      if (!canHaveHalfDay(entry.status)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["entries", index, "halfDay"],
+          message: `A half day off can't be combined with "${SCRUM_STATUS_LABELS[entry.status]}"`,
+        });
+      } else if (!isStatusAllowedOnDate(entry.halfDay, value.date)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["entries", index, "halfDay"],
+          message: `"${SCRUM_STATUS_LABELS[entry.halfDay]}" isn't available before ${FIRST_HALF_OFF_START_DATE}`,
+        });
+      }
+    }
   });
 });
 
-export const updateScrumAttendanceEntrySchema = z.object({
-  id: z.string().min(1),
-  status: scrumStatusSchema,
-  note: z.string().max(500).nullable().optional(),
-});
+export const updateScrumAttendanceEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    status: scrumStatusSchema,
+    /** null clears it; omitted keeps it (dropped anyway when the new status can't carry one). */
+    halfDay: scrumHalfDaySchema.nullable().optional(),
+    note: z.string().max(500).nullable().optional(),
+  })
+  .refine((d) => !d.halfDay || canHaveHalfDay(d.status), {
+    message: "A half day off can only be combined with On time, Late, or Other",
+    path: ["halfDay"],
+  });
 
 export const deleteScrumAttendanceEntrySchema = z.object({
   id: z.string().min(1),

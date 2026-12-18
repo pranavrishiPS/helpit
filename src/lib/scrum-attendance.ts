@@ -1,4 +1,4 @@
-import type { ScrumAttendanceEntry, ScrumHoliday, ScrumStatus } from "./types";
+import type { ScrumAttendanceEntry, ScrumHalfDay, ScrumHoliday, ScrumStatus } from "./types";
 
 export const SCRUM_STATUSES: ScrumStatus[] = ["on_time", "late", "leave", "first_half_off", "second_half_off", "other"];
 
@@ -31,14 +31,93 @@ export function isStatusAllowedOnDate(status: ScrumStatus, date: string): boolea
   return !isHalfOff || date >= FIRST_HALF_OFF_START_DATE;
 }
 
+/** Scrum group of the day picker: statuses that mean the member's scrum was accounted for. */
+export const SCRUM_GROUP_STATUSES: ScrumStatus[] = ["on_time", "late", "other"];
+
+/** Leaves group of the day picker. */
+export const LEAVE_GROUP_STATUSES: ScrumStatus[] = ["leave", "first_half_off", "second_half_off"];
+
+/** Short picker / badge labels for the Leaves group. */
+export const LEAVE_GROUP_LABELS: Record<"leave" | ScrumHalfDay, string> = {
+  leave: "Leave",
+  first_half_off: "1st half",
+  second_half_off: "2nd half",
+};
+
+/** True for statuses that can carry a `halfDay` alongside them (on_time, late, other). */
+export function canHaveHalfDay(status: ScrumStatus): boolean {
+  return SCRUM_GROUP_STATUSES.includes(status);
+}
+
+function isHalfDayStatus(status: ScrumStatus): status is ScrumHalfDay {
+  return status === "first_half_off" || status === "second_half_off";
+}
+
+/** The half day a member took off on a day, from either the status or the halfDay field. */
+export function halfDayOf(
+  entry: Pick<ScrumAttendanceEntry, "status" | "halfDay">
+): ScrumHalfDay | undefined {
+  if (isHalfDayStatus(entry.status)) return entry.status;
+  return canHaveHalfDay(entry.status) ? entry.halfDay : undefined;
+}
+
+/** Display label for a day: "On time", or "On time · 2nd half" when a half day sits alongside. */
+export function scrumDayLabel(entry: Pick<ScrumAttendanceEntry, "status" | "halfDay">): string {
+  const base = SCRUM_STATUS_LABELS[entry.status];
+  if (!canHaveHalfDay(entry.status) || !entry.halfDay) return base;
+  return `${base} · ${LEAVE_GROUP_LABELS[entry.halfDay]}`;
+}
+
+/** A member's picked value for one day; no status means nothing picked yet. */
+export interface ScrumDayValue {
+  status?: ScrumStatus;
+  halfDay?: ScrumHalfDay;
+}
+
+/**
+ * Next picker value after clicking `pick` (an option from either group):
+ * - Scrum option: a half-off status turns into that half as halfDay; leave is replaced; otherwise halfDay is kept.
+ * - Leave: status leave, halfDay cleared.
+ * - 1st / 2nd half: with a scrum status set, sets (or toggles off) halfDay; otherwise becomes the status.
+ */
+export function applyScrumPick(current: ScrumDayValue, pick: ScrumStatus): ScrumDayValue {
+  const { status, halfDay } = current;
+  if (canHaveHalfDay(pick)) {
+    if (status && isHalfDayStatus(status)) return { status: pick, halfDay: status };
+    if (status === "leave" || !halfDay) return { status: pick };
+    return { status: pick, halfDay };
+  }
+  if (!isHalfDayStatus(pick)) return { status: pick }; // leave
+  if (status && canHaveHalfDay(status)) {
+    return halfDay === pick ? { status } : { status, halfDay: pick };
+  }
+  return { status: pick };
+}
+
+/** The option highlighted in each picker group. */
+export function selectedPickerOptions(value: ScrumDayValue): {
+  scrum?: ScrumStatus;
+  leave?: ScrumStatus;
+} {
+  const { status, halfDay } = value;
+  if (!status) return {};
+  if (canHaveHalfDay(status)) return { scrum: status, leave: halfDay };
+  return { leave: status };
+}
+
 export interface ScrumMemberInsight {
   member: string;
   onTime: number;
   late: number;
   leave: number;
+  /** Days with a 1st half off: status first_half_off, or a scrum status with halfDay first_half_off. */
   firstHalfOff: number;
+  /** Days with a 2nd half off: status second_half_off, or a scrum status with halfDay second_half_off. */
   secondHalfOff: number;
-  /** on_time + late + leave + first_half_off + second_half_off — the total tracked days this insight is out of. "Other" is excluded. */
+  /**
+   * Days whose status is on_time, late, leave, first_half_off or second_half_off — the total
+   * tracked days this insight is out of. A day counts once even with a halfDay. "Other" is excluded.
+   */
   totalDays: number;
   /** on_time + late — scrums the member actually attended. Denominator for the on-time rate and the Late column. */
   attendedDays: number;
@@ -61,8 +140,9 @@ export function computeScrumInsights(
     const onTime = memberEntries.filter((e) => e.status === "on_time").length;
     const late = memberEntries.filter((e) => e.status === "late").length;
     const leave = memberEntries.filter((e) => e.status === "leave").length;
-    const firstHalfOff = memberEntries.filter((e) => e.status === "first_half_off").length;
-    const secondHalfOff = memberEntries.filter((e) => e.status === "second_half_off").length;
+    const halfOffOnly = memberEntries.filter((e) => isHalfDayStatus(e.status)).length;
+    const firstHalfOff = memberEntries.filter((e) => halfDayOf(e) === "first_half_off").length;
+    const secondHalfOff = memberEntries.filter((e) => halfDayOf(e) === "second_half_off").length;
     const attendedDays = onTime + late;
 
     return {
@@ -72,7 +152,7 @@ export function computeScrumInsights(
       leave,
       firstHalfOff,
       secondHalfOff,
-      totalDays: onTime + late + leave + firstHalfOff + secondHalfOff,
+      totalDays: onTime + late + leave + halfOffOnly,
       attendedDays,
       onTimeRate: attendedDays > 0 ? Math.round((onTime / attendedDays) * 100) : null,
     };

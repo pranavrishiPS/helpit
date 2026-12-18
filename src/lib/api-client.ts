@@ -7,6 +7,7 @@ import type {
   ReleaseCalendarSnapshot,
   RecurringTask,
   ScrumAttendanceEntry,
+  ScrumHalfDay,
   ScrumHoliday,
   ScrumStatus,
   SprintApprovalParty,
@@ -367,7 +368,7 @@ export async function deleteOutingExpense(outingId: string, id: string): Promise
 
 export async function upsertScrumAttendance(
   date: string,
-  entries: { member: string; status: ScrumStatus; note?: string }[]
+  entries: { member: string; status: ScrumStatus; halfDay?: ScrumHalfDay; note?: string }[]
 ): Promise<ScrumAttendanceEntry[]> {
   const res = await apiFetch("/api/scrum-attendance", {
     method: "POST",

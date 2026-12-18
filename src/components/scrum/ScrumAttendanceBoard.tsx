@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { format, parseISO, addDays, isValid } from "date-fns";
 import { Plus, ChevronLeft, ChevronRight, PartyPopper, Users, BarChart3 } from "lucide-react";
-import type { ScrumAttendanceEntry, ScrumHoliday, ScrumStatus } from "@/lib/types";
+import type { ScrumAttendanceEntry, ScrumHalfDay, ScrumHoliday, ScrumStatus } from "@/lib/types";
 import {
   Alert,
   Button,
@@ -17,9 +17,16 @@ import {
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
+  LEAVE_GROUP_LABELS,
+  LEAVE_GROUP_STATUSES,
+  SCRUM_GROUP_STATUSES,
   SCRUM_STATUSES,
   SCRUM_STATUS_LABELS,
+  applyScrumPick,
   computeScrumInsights,
+  scrumDayLabel,
+  selectedPickerOptions,
+  type ScrumDayValue,
   entriesByDateForMember,
   entriesForDate,
   entriesForMonth,
@@ -72,33 +79,76 @@ function todayIso(): string {
   return format(new Date(), "yyyy-MM-dd");
 }
 
+function PillGroup({
+  label,
+  options,
+  selected,
+  onPick,
+}: {
+  label: string;
+  options: ScrumStatus[];
+  selected: ScrumStatus | undefined;
+  onPick: (status: ScrumStatus) => void;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+      <span className="w-12 text-[11px] font-semibold uppercase tracking-[0.06em] text-subtle sm:w-auto">
+        {label}
+      </span>
+      {options.map((status) => (
+        <button
+          key={status}
+          type="button"
+          onClick={() => onPick(status)}
+          aria-pressed={selected === status}
+          className={cn(
+            "h-8 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-1",
+            selected === status
+              ? STATUS_PILL_CLASSES[status]
+              : "border-border bg-card text-muted hover:bg-surface-2 hover:text-foreground"
+          )}
+        >
+          {status === "leave" || status === "first_half_off" || status === "second_half_off"
+            ? LEAVE_GROUP_LABELS[status]
+            : SCRUM_STATUS_LABELS[status]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Two picker groups per member: Scrum (On time / Late / Other) and Leaves (Leave / 1st half / 2nd half). */
 function StatusPills({
   value,
   date,
   onChange,
 }: {
-  value: ScrumStatus | undefined;
+  value: ScrumDayValue;
   date: string;
-  onChange: (status: ScrumStatus) => void;
+  onChange: (next: ScrumDayValue) => void;
 }) {
+  const selected = selectedPickerOptions(value);
+  // Half-day options stay visible on an earlier date when the saved entry already uses one.
+  const offered = new Set([
+    ...statusesForDate(date, value.status),
+    ...(value.halfDay ? [value.halfDay] : []),
+  ]);
   return (
-    <div className="flex basis-full flex-wrap gap-1.5 sm:basis-auto">
-      {statusesForDate(date, value).map((status) => (
-        <button
-          key={status}
-          type="button"
-          onClick={() => onChange(status)}
-          aria-pressed={value === status}
-          className={cn(
-            "h-8 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-1",
-            value === status
-              ? STATUS_PILL_CLASSES[status]
-              : "border-border bg-card text-muted hover:bg-surface-2 hover:text-foreground"
-          )}
-        >
-          {SCRUM_STATUS_LABELS[status]}
-        </button>
-      ))}
+    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1.5 sm:basis-auto">
+      <PillGroup
+        label="Scrum"
+        options={SCRUM_GROUP_STATUSES.filter((s) => offered.has(s))}
+        selected={selected.scrum}
+        onPick={(pick) => onChange(applyScrumPick(value, pick))}
+      />
+      <span className="hidden h-6 w-px bg-border sm:block" aria-hidden />
+      <PillGroup
+        label="Leaves"
+        options={LEAVE_GROUP_STATUSES.filter((s) => offered.has(s))}
+        selected={selected.leave}
+        onPick={(pick) => onChange(applyScrumPick(value, pick))}
+      />
     </div>
   );
 }
@@ -122,6 +172,8 @@ export function ScrumAttendanceBoard({
 }) {
   const [selectedDate, setSelectedDate] = useState(todayIso());
   const [draft, setDraft] = useState<Record<string, ScrumStatus>>({});
+  // Half day off picked alongside a scrum status (On time / Late / Other), per member.
+  const [draftHalfDays, setDraftHalfDays] = useState<Record<string, ScrumHalfDay | undefined>>({});
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,10 +246,12 @@ export function ScrumAttendanceBoard({
   // Latest drafts for the seeding effect, which must not re-run on every keystroke.
   const draftRef = useRef(draft);
   const draftNotesRef = useRef(draftNotes);
+  const draftHalfDaysRef = useRef(draftHalfDays);
   useEffect(() => {
     draftRef.current = draft;
     draftNotesRef.current = draftNotes;
-  }, [draft, draftNotes]);
+    draftHalfDaysRef.current = draftHalfDays;
+  }, [draft, draftNotes, draftHalfDays]);
 
   // Seed drafts from saved entries when the date changes, or when the saved entries
   // for this date change while there are no unsaved edits. Store reloads (poller,
@@ -211,17 +265,20 @@ export function ScrumAttendanceBoard({
       // Keep the draft only if it differs from both the old and the new saved state
       // (after our own save it equals the new saved state, so it is re-seeded).
       const hasUnsaved =
-        isScrumDraftDirty(draftRef.current, draftNotesRef.current, prev.entries) &&
-        isScrumDraftDirty(draftRef.current, draftNotesRef.current, dayEntries);
+        isScrumDraftDirty(draftRef.current, draftNotesRef.current, prev.entries, draftHalfDaysRef.current) &&
+        isScrumDraftDirty(draftRef.current, draftNotesRef.current, dayEntries, draftHalfDaysRef.current);
       if (hasUnsaved) return;
     }
     const next: Record<string, ScrumStatus> = {};
+    const nextHalfDays: Record<string, ScrumHalfDay | undefined> = {};
     const nextNotes: Record<string, string> = {};
     for (const entry of dayEntries) {
       next[entry.member] = entry.status;
+      if (entry.halfDay) nextHalfDays[entry.member] = entry.halfDay;
       if (entry.note) nextNotes[entry.member] = entry.note;
     }
     setDraft(next);
+    setDraftHalfDays(nextHalfDays);
     setDraftNotes(nextNotes);
     setError(null);
     setSaveError(null);
@@ -243,6 +300,7 @@ export function ScrumAttendanceBoard({
       .map(([member, status]) => ({
         member,
         status,
+        halfDay: draftHalfDays[member],
         note: status === "other" ? draftNotes[member]?.trim() || undefined : undefined,
       }));
     if (toSave.length === 0) return;
@@ -366,8 +424,8 @@ export function ScrumAttendanceBoard({
   }
 
   const dirty = useMemo(
-    () => isScrumDraftDirty(draft, draftNotes, dayEntries),
-    [draft, draftNotes, dayEntries]
+    () => isScrumDraftDirty(draft, draftNotes, dayEntries, draftHalfDays),
+    [draft, draftNotes, dayEntries, draftHalfDays]
   );
 
   return (
@@ -508,9 +566,20 @@ export function ScrumAttendanceBoard({
                   {member}
                 </span>
                 <StatusPills
-                  value={draft[member]}
+                  value={{ status: draft[member], halfDay: draftHalfDays[member] }}
                   date={selectedDate}
-                  onChange={(status) => setDraft((prev) => ({ ...prev, [member]: status }))}
+                  onChange={(next) => {
+                    if (next.status) {
+                      const status = next.status;
+                      setDraft((prev) => ({ ...prev, [member]: status }));
+                    }
+                    setDraftHalfDays((prev) => {
+                      const updated = { ...prev };
+                      if (next.halfDay) updated[member] = next.halfDay;
+                      else delete updated[member];
+                      return updated;
+                    });
+                  }}
                 />
                 {draft[member] === "other" && (
                   <Input
@@ -699,12 +768,20 @@ export function ScrumAttendanceBoard({
             <table className="w-full min-w-[480px] text-left text-xs">
               <thead>
                 <tr className={tableClasses.headRow}>
-                  <th className={tableClasses.cell}>Member</th>
-                  <th className={cn(tableClasses.cell, "text-right")}>On time</th>
+                  <th rowSpan={2} className={cn(tableClasses.cell, "align-bottom")}>Member</th>
+                  <th colSpan={2} scope="colgroup" className={cn(tableClasses.cell, "border-l border-border text-center")}>
+                    Scrum
+                  </th>
+                  <th colSpan={3} scope="colgroup" className={cn(tableClasses.cell, "border-l border-border text-center")}>
+                    Leaves
+                  </th>
+                </tr>
+                <tr className={cn(tableClasses.headRow, "border-t border-border")}>
+                  <th className={cn(tableClasses.cell, "border-l border-border text-right")}>On time</th>
                   <th className={cn(tableClasses.cell, "text-right")}>Late</th>
-                  <th className={cn(tableClasses.cell, "text-right")}>Leave</th>
-                  <th className={cn(tableClasses.cell, "text-right")}>1st half off</th>
-                  <th className={cn(tableClasses.cell, "text-right")}>2nd half off</th>
+                  <th className={cn(tableClasses.cell, "border-l border-border text-right")}>Leave</th>
+                  <th className={cn(tableClasses.cell, "text-right")}>1st half</th>
+                  <th className={cn(tableClasses.cell, "text-right")}>2nd half</th>
                 </tr>
               </thead>
               <tbody>
@@ -721,7 +798,7 @@ export function ScrumAttendanceBoard({
                   >
                     <td className={cn(tableClasses.cell, "font-semibold text-foreground")}>{row.member}</td>
                     <td
-                      className={cn(tableClasses.cell, "text-right font-semibold tabular-nums text-success")}
+                      className={cn(tableClasses.cell, "border-l border-border text-right font-semibold tabular-nums text-success")}
                       title={row.onTimeRate === null ? "No scrums attended" : undefined}
                     >
                       {row.onTimeRate === null ? "—" : `${row.onTimeRate}%`}
@@ -729,7 +806,7 @@ export function ScrumAttendanceBoard({
                     <td className={cn(tableClasses.cell, "text-right tabular-nums text-muted")}>
                       {row.attendedDays > 0 ? `${row.late}/${row.attendedDays}` : "—"}
                     </td>
-                    <td className={cn(tableClasses.cell, "text-right tabular-nums text-muted")}>
+                    <td className={cn(tableClasses.cell, "border-l border-border text-right tabular-nums text-muted")}>
                       {row.leave}/{row.totalDays}
                     </td>
                     <td className={cn(tableClasses.cell, "text-right tabular-nums text-muted")}>
@@ -848,7 +925,7 @@ export function ScrumAttendanceBoard({
                             )}
                           >
                             {dayEntry
-                              ? SCRUM_STATUS_LABELS[dayEntry.status]
+                              ? scrumDayLabel(dayEntry)
                               : holiday
                                 ? "Holiday"
                                 : "NA"}

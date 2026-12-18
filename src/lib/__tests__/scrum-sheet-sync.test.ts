@@ -15,6 +15,9 @@ import {
   removeCellsBeforeStartDay,
   removeHolidayCells,
   SHEET_STATUS_LABELS,
+  SHEET_DROPDOWN_LABELS,
+  parseStatusCell,
+  sheetLabelFor,
 } from "@/lib/scrum-sheet-sync";
 import type { ScrumAttendanceEntry } from "@/lib/types";
 
@@ -584,5 +587,95 @@ describe("planDateColumnInserts", () => {
 
   it("does nothing when the sheet has no date header yet", () => {
     expect(planDateColumnInserts([["Member"], ["Pranav"]], ["2026-12-15"])).toEqual([]);
+  });
+});
+
+describe("combined sheet labels (scrum status + half day)", () => {
+  it("exports the full dropdown list in order", () => {
+    expect(SHEET_DROPDOWN_LABELS).toEqual([
+      "On time",
+      "Late",
+      "Leave",
+      "1st half off",
+      "2nd half off",
+      "On time + 1st half off",
+      "On time + 2nd half off",
+      "Late + 1st half off",
+      "Late + 2nd half off",
+      "Other",
+      "Other + 1st half off",
+      "Other + 2nd half off",
+    ]);
+  });
+
+  it("round-trips every dropdown label", () => {
+    for (const label of SHEET_DROPDOWN_LABELS) {
+      const parsed = parseStatusCell(label);
+      expect(parsed).toBeDefined();
+      expect(sheetLabelFor(parsed!)).toBe(label);
+    }
+  });
+
+  it("writes combined labels", () => {
+    expect(sheetLabelFor({ status: "on_time", halfDay: "second_half_off" })).toBe("On time + 2nd half off");
+    expect(sheetLabelFor({ status: "late", halfDay: "first_half_off" })).toBe("Late + 1st half off");
+    expect(sheetLabelFor({ status: "late" })).toBe("Late");
+  });
+
+  it("parses tolerantly (case, spacing, + & /, either order)", () => {
+    const want = { status: "on_time", halfDay: "second_half_off" };
+    expect(parseStatusCell("on time+2nd half off")).toEqual(want);
+    expect(parseStatusCell("  ON  TIME  &  2ND HALF OFF ")).toEqual(want);
+    expect(parseStatusCell("On time / 2nd half")).toEqual(want);
+    expect(parseStatusCell("2nd half off + On time")).toEqual(want);
+    expect(parseStatusLabel("Late + 1st half off")).toBe("late");
+  });
+
+  it("rejects combinations that can't exist", () => {
+    expect(parseStatusCell("Leave + 2nd half off")).toBeUndefined();
+    expect(parseStatusCell("On time + Late")).toBeUndefined();
+    expect(parseStatusCell("1st half off + 2nd half off")).toBeUndefined();
+    expect(parseStatusCell("On time + 2nd half off + Late")).toBeUndefined();
+    expect(parseStatusCell("On time + WFH")).toBeUndefined();
+  });
+
+  it("parseSheetRows keeps halfDay; removeDisallowedCells drops only a too-early halfDay", () => {
+    const sheet = parseSheetRows([
+      ["Member", "30-Sep-26", "1-Oct-26"],
+      ["Pranav", "On time + 2nd half off", "Late + 1st half off"],
+    ]);
+    expect(sheet.cells).toEqual([
+      { member: "Pranav", date: "2026-09-30", status: "on_time", halfDay: "second_half_off" },
+      { member: "Pranav", date: "2026-10-01", status: "late", halfDay: "first_half_off" },
+    ]);
+    expect(removeDisallowedCells(sheet).cells).toEqual([
+      { member: "Pranav", date: "2026-09-30", status: "on_time" },
+      { member: "Pranav", date: "2026-10-01", status: "late", halfDay: "first_half_off" },
+    ]);
+  });
+
+  it("merge updates an entry whose halfDay changed in the sheet", () => {
+    const app = [entry({ member: "Pranav", date: "2026-10-01", status: "on_time" })];
+    const sheet = parseSheetRows([
+      ["Member", "1-Oct-26"],
+      ["Pranav", "On time + 2nd half off"],
+    ]);
+    const merged = mergeScrumWithSheet(["Pranav"], app, sheet);
+    expect(merged.changed).toBe(true);
+    expect(merged.entries[0]).toMatchObject({ status: "on_time", halfDay: "second_half_off" });
+  });
+
+  it("planSheetWrite writes combined labels and treats them as owned cells", () => {
+    const rows = [
+      ["Member", "1-Oct-26", "2-Oct-26"],
+      ["Pranav", "On time", "Late + 1st half off"],
+    ];
+    const entries = [
+      entry({ member: "Pranav", date: "2026-10-01", status: "on_time", halfDay: "second_half_off" }),
+      entry({ member: "Pranav", date: "2026-10-02", status: "late" }),
+    ];
+    expect(planSheetWrite(rows, ["Pranav"], ["2026-10-01", "2026-10-02"], entries)).toEqual([
+      { range: "B2:C2", values: [["On time + 2nd half off", "Late"]] },
+    ]);
   });
 });

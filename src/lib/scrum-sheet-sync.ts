@@ -1,13 +1,14 @@
 import { v4 as uuidv4 } from "uuid";
 import { UserFacingError } from "./errors";
 import {
+  canHaveHalfDay,
   isMemberActiveOn,
   isStatusAllowedOnDate,
   lastDayFor,
   type ScrumMemberLastDays,
   type ScrumMemberStartDays,
 } from "./scrum-attendance";
-import type { ScrumAttendanceEntry, ScrumStatus } from "./types";
+import type { ScrumAttendanceEntry, ScrumHalfDay, ScrumStatus } from "./types";
 
 /** Display label used in the connected Google Sheet's cells. */
 export const SHEET_STATUS_LABELS: Record<ScrumStatus, string> = {
@@ -37,11 +38,62 @@ const LABEL_TO_STATUS: Record<string, ScrumStatus> = {
   sit: "other",
 };
 
-/** Parses a status cell's text; returns undefined for blank/unrecognized cells (left untouched by sync). */
+/** Cell label for an entry: "On time", or "On time + 2nd half off" when a half day sits alongside. */
+export function sheetLabelFor(entry: Pick<ScrumAttendanceEntry, "status" | "halfDay">): string {
+  const base = SHEET_STATUS_LABELS[entry.status];
+  if (!entry.halfDay || !canHaveHalfDay(entry.status)) return base;
+  return `${base} + ${SHEET_STATUS_LABELS[entry.halfDay]}`;
+}
+
+/** Every label sync writes to the sheet, in dropdown order (for the sheet's data validation list). */
+export const SHEET_DROPDOWN_LABELS: string[] = [
+  ...(["on_time", "late", "leave", "first_half_off", "second_half_off"] as const).map(
+    (status) => SHEET_STATUS_LABELS[status]
+  ),
+  ...(["on_time", "late"] as const).flatMap((status) =>
+    (["first_half_off", "second_half_off"] as const).map((halfDay) => sheetLabelFor({ status, halfDay }))
+  ),
+  SHEET_STATUS_LABELS.other,
+  ...(["first_half_off", "second_half_off"] as const).map((halfDay) =>
+    sheetLabelFor({ status: "other", halfDay })
+  ),
+];
+
+/** A parsed status cell: the status plus, for combined labels, the half day off. */
+export interface ParsedStatusCell {
+  status: ScrumStatus;
+  halfDay?: ScrumHalfDay;
+}
+
+function lookupLabel(text: string): ScrumStatus | undefined {
+  return LABEL_TO_STATUS[text.trim().toLowerCase().replace(/\s+/g, " ")];
+}
+
+/**
+ * Parses a status cell's text, including combined labels like "On time + 2nd half off"
+ * ("+", "&" or "/" between the parts, either order, any case/spacing). Returns undefined
+ * for blank/unrecognized cells (left untouched by sync).
+ */
+export function parseStatusCell(raw: string | undefined | null): ParsedStatusCell | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  const single = lookupLabel(text);
+  if (single) return { status: single };
+
+  const parts = text.split(/[+&/]/);
+  if (parts.length !== 2) return undefined;
+  const [a, b] = parts.map(lookupLabel);
+  if (!a || !b) return undefined;
+  const [status, half] = canHaveHalfDay(a) ? [a, b] : [b, a];
+  if (!canHaveHalfDay(status) || (half !== "first_half_off" && half !== "second_half_off")) {
+    return undefined;
+  }
+  return { status, halfDay: half };
+}
+
+/** Parses a status cell's text to its status alone (see parseStatusCell for the half day). */
 export function parseStatusLabel(raw: string | undefined | null): ScrumStatus | undefined {
-  const trimmed = raw?.trim().toLowerCase();
-  if (!trimmed) return undefined;
-  return LABEL_TO_STATUS[trimmed];
+  return parseStatusCell(raw)?.status;
 }
 
 /** Collision-free key for a member+date pair (member names may contain any printable text). */
@@ -108,6 +160,8 @@ export interface ParsedSheetCell {
   member: string;
   date: string;
   status: ScrumStatus;
+  /** Set for combined cells like "On time + 2nd half off". */
+  halfDay?: ScrumHalfDay;
 }
 
 export interface ParsedSheet {
@@ -180,8 +234,8 @@ export function parseSheetRows(rows: string[][]): ParsedSheet {
     members.push(member);
 
     for (const { index, date } of dateColumns) {
-      const status = parseStatusLabel(row[index]);
-      if (status) cells.push({ member, date, status });
+      const parsed = parseStatusCell(row[index]);
+      if (parsed) cells.push({ member, date, ...parsed });
     }
   }
 
@@ -201,9 +255,22 @@ export function removeHolidayCells(sheet: ParsedSheet, holidayDates: Set<string>
   return { ...sheet, cells: sheet.cells.filter((c) => !holidayDates.has(c.date)) };
 }
 
-/** Drops sheet cells whose status isn't allowed on that date (e.g. "1st half off" / "2nd half off" before their start date). */
+/**
+ * Drops sheet cells whose status isn't allowed on that date (e.g. "1st half off" / "2nd half off"
+ * before their start date). A combined cell whose half day isn't allowed keeps just its status.
+ */
 export function removeDisallowedCells(sheet: ParsedSheet): ParsedSheet {
-  return { ...sheet, cells: sheet.cells.filter((c) => isStatusAllowedOnDate(c.status, c.date)) };
+  return {
+    ...sheet,
+    cells: sheet.cells
+      .filter((c) => isStatusAllowedOnDate(c.status, c.date))
+      .map((c) => {
+        if (!c.halfDay || isStatusAllowedOnDate(c.halfDay, c.date)) return c;
+        const { halfDay, ...rest } = c;
+        void halfDay;
+        return rest;
+      }),
+  };
 }
 
 /** Drops sheet cells dated after the member's last working day — nothing is imported for those. */
@@ -241,7 +308,7 @@ export function buildSheetRows(
     ...sortedDates.map((date) => {
       if (holidayDates.has(date)) return SHEET_HOLIDAY_LABEL;
       const entry = byMemberDate.get(cellKey(member, date));
-      return entry ? SHEET_STATUS_LABELS[entry.status] : "";
+      return entry ? sheetLabelFor(entry) : "";
     }),
   ]);
 
@@ -274,7 +341,7 @@ export function mergeScrumWithSheet(
   for (const cell of sheet.cells) {
     const key = cellKey(cell.member, cell.date);
     const existing = appByKey.get(key);
-    if (existing && existing.status === cell.status) {
+    if (existing && existing.status === cell.status && existing.halfDay === cell.halfDay) {
       merged.push(existing);
       continue;
     }
@@ -284,6 +351,7 @@ export function mergeScrumWithSheet(
       date: cell.date,
       member: cell.member,
       status: cell.status,
+      ...(cell.halfDay ? { halfDay: cell.halfDay } : {}),
       note: existing?.note,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -432,7 +500,7 @@ export function planSheetWrite(
       const desired = holidayDates.has(date)
         ? SHEET_HOLIDAY_LABEL
         : entry
-          ? SHEET_STATUS_LABELS[entry.status]
+          ? sheetLabelFor(entry)
           : "";
       if (desired !== current) set(row, col, desired);
     }

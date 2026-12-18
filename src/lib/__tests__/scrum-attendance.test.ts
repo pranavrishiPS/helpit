@@ -16,6 +16,11 @@ import {
   holidayForDate,
   listAttendanceMonths,
   listScrumDates,
+  applyScrumPick,
+  canHaveHalfDay,
+  halfDayOf,
+  scrumDayLabel,
+  selectedPickerOptions,
 } from "@/lib/scrum-attendance";
 import type { ScrumAttendanceEntry } from "@/lib/types";
 
@@ -329,5 +334,120 @@ describe("start date helpers", () => {
   it("removes every casing of a member's start date key", () => {
     expect(withoutStartDay({ Uttam: "2026-11-10", uttam: "2026-11-01", Pranav: "2026-01-01" }, "UTTAM"))
       .toEqual({ Pranav: "2026-01-01" });
+  });
+});
+
+describe("half day alongside a scrum status", () => {
+  it("counts halfDay in the half columns and each day once in totalDays", () => {
+    const entries = [
+      entry({ member: "Pranav", date: "2026-10-01", status: "on_time", halfDay: "second_half_off" }),
+      entry({ member: "Pranav", date: "2026-10-02", status: "late", halfDay: "first_half_off" }),
+      entry({ member: "Pranav", date: "2026-10-05", status: "second_half_off" }),
+      entry({ member: "Pranav", date: "2026-10-06", status: "first_half_off" }),
+      entry({ member: "Pranav", date: "2026-10-07", status: "leave" }),
+      entry({ member: "Pranav", date: "2026-10-08", status: "other", halfDay: "second_half_off" }),
+    ];
+    const [row] = computeScrumInsights(["Pranav"], entries);
+    expect(row).toMatchObject({
+      onTime: 1,
+      late: 1,
+      leave: 1,
+      firstHalfOff: 2,
+      secondHalfOff: 3,
+      attendedDays: 2,
+      totalDays: 5,
+      onTimeRate: 50,
+    });
+  });
+
+  it("ignores a stray halfDay on a leave status", () => {
+    const [row] = computeScrumInsights(
+      ["Pranav"],
+      [entry({ member: "Pranav", date: "2026-10-01", status: "leave", halfDay: "first_half_off" })]
+    );
+    expect(row.firstHalfOff).toBe(0);
+  });
+
+  it("halfDayOf / canHaveHalfDay", () => {
+    expect(canHaveHalfDay("on_time")).toBe(true);
+    expect(canHaveHalfDay("other")).toBe(true);
+    expect(canHaveHalfDay("leave")).toBe(false);
+    expect(canHaveHalfDay("first_half_off")).toBe(false);
+    expect(halfDayOf({ status: "second_half_off" })).toBe("second_half_off");
+    expect(halfDayOf({ status: "late", halfDay: "first_half_off" })).toBe("first_half_off");
+    expect(halfDayOf({ status: "late" })).toBeUndefined();
+  });
+
+  it("scrumDayLabel shows both parts when both exist", () => {
+    expect(scrumDayLabel({ status: "on_time", halfDay: "second_half_off" })).toBe("On time · 2nd half");
+    expect(scrumDayLabel({ status: "late", halfDay: "first_half_off" })).toBe("Late · 1st half");
+    expect(scrumDayLabel({ status: "on_time" })).toBe("On time");
+    expect(scrumDayLabel({ status: "second_half_off" })).toBe("2nd half off");
+  });
+});
+
+describe("applyScrumPick", () => {
+  it("picks a scrum status on an empty day", () => {
+    expect(applyScrumPick({}, "on_time")).toEqual({ status: "on_time" });
+  });
+
+  it("turns a half-off status into scrum status + halfDay", () => {
+    expect(applyScrumPick({ status: "second_half_off" }, "on_time")).toEqual({
+      status: "on_time",
+      halfDay: "second_half_off",
+    });
+    expect(applyScrumPick({ status: "first_half_off" }, "late")).toEqual({
+      status: "late",
+      halfDay: "first_half_off",
+    });
+  });
+
+  it("replaces leave with a scrum status", () => {
+    expect(applyScrumPick({ status: "leave" }, "late")).toEqual({ status: "late" });
+  });
+
+  it("keeps halfDay when switching between scrum statuses", () => {
+    expect(applyScrumPick({ status: "on_time", halfDay: "second_half_off" }, "late")).toEqual({
+      status: "late",
+      halfDay: "second_half_off",
+    });
+  });
+
+  it("Leave clears halfDay", () => {
+    expect(applyScrumPick({ status: "on_time", halfDay: "first_half_off" }, "leave")).toEqual({
+      status: "leave",
+    });
+  });
+
+  it("a half with a scrum status sets, switches, and toggles off halfDay", () => {
+    expect(applyScrumPick({ status: "on_time" }, "second_half_off")).toEqual({
+      status: "on_time",
+      halfDay: "second_half_off",
+    });
+    expect(applyScrumPick({ status: "on_time", halfDay: "second_half_off" }, "first_half_off")).toEqual({
+      status: "on_time",
+      halfDay: "first_half_off",
+    });
+    expect(applyScrumPick({ status: "on_time", halfDay: "second_half_off" }, "second_half_off")).toEqual({
+      status: "on_time",
+    });
+  });
+
+  it("a half without a scrum status becomes the status", () => {
+    expect(applyScrumPick({}, "first_half_off")).toEqual({ status: "first_half_off" });
+    expect(applyScrumPick({ status: "leave" }, "second_half_off")).toEqual({ status: "second_half_off" });
+    expect(applyScrumPick({ status: "first_half_off" }, "second_half_off")).toEqual({
+      status: "second_half_off",
+    });
+  });
+
+  it("selectedPickerOptions highlights one option per group", () => {
+    expect(selectedPickerOptions({})).toEqual({});
+    expect(selectedPickerOptions({ status: "late", halfDay: "first_half_off" })).toEqual({
+      scrum: "late",
+      leave: "first_half_off",
+    });
+    expect(selectedPickerOptions({ status: "on_time" })).toEqual({ scrum: "on_time", leave: undefined });
+    expect(selectedPickerOptions({ status: "leave" })).toEqual({ leave: "leave" });
   });
 });

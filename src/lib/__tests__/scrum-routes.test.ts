@@ -87,6 +87,29 @@ describe("POST /api/scrum-attendance", () => {
     expect(res.status).toBe(201);
     expect(current.scrumAttendance.map((e) => e.member).sort()).toEqual(["Pranav", "Vrushali"]);
   });
+
+  it("stores halfDay alongside a scrum status and clears it on a later save without one", async () => {
+    await postAttendance(
+      postReq({ date: "2026-10-02", entries: [{ member: "Pranav", status: "on_time", halfDay: "second_half_off" }] })
+    );
+    expect(current.scrumAttendance[0]).toMatchObject({ status: "on_time", halfDay: "second_half_off" });
+
+    const res = await postAttendance(
+      postReq({ date: "2026-10-02", entries: [{ member: "Pranav", status: "leave" }] })
+    );
+    expect(res.status).toBe(201);
+    expect(current.scrumAttendance).toHaveLength(1);
+    expect(current.scrumAttendance[0].status).toBe("leave");
+    expect(current.scrumAttendance[0].halfDay).toBeUndefined();
+  });
+
+  it("rejects halfDay alongside leave", async () => {
+    const res = await postAttendance(
+      postReq({ date: "2026-10-02", entries: [{ member: "Pranav", status: "leave", halfDay: "first_half_off" }] })
+    );
+    expect(res.status).toBe(400);
+    expect(current.scrumAttendance).toEqual([]);
+  });
 });
 
 describe("DELETE /api/scrum-attendance/members", () => {

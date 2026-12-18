@@ -264,12 +264,20 @@ export interface MailItem {
 
 export type ScrumStatus = "on_time" | "late" | "leave" | "first_half_off" | "second_half_off" | "other";
 
+/** Half day off that can sit alongside a scrum status (on_time / late / other). */
+export type ScrumHalfDay = "first_half_off" | "second_half_off";
+
 export interface ScrumAttendanceEntry {
   id: string;
   /** Scrum date (YYYY-MM-DD) */
   date: string;
   member: string;
   status: ScrumStatus;
+  /**
+   * Half day taken off on a day the member also attended scrum (e.g. on time, then 2nd half off).
+   * Only set when status is on_time, late, or other; leave-only days use `status` alone.
+   */
+  halfDay?: ScrumHalfDay;
   /** Free-form comment, mainly used to explain an "other" status (e.g. "Workshop"). */
   note?: string;
   createdAt: string;

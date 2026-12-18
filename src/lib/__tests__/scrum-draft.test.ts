@@ -73,3 +73,17 @@ describe("scrumEntriesSignature", () => {
     );
   });
 });
+
+describe("half day in the draft", () => {
+  const saved: ScrumAttendanceEntry[] = [{ ...entry("Asha", "on_time"), halfDay: "second_half_off" }];
+
+  it("is clean when the half day matches and dirty when it differs", () => {
+    expect(isScrumDraftDirty({ Asha: "on_time" }, {}, saved, { Asha: "second_half_off" })).toBe(false);
+    expect(isScrumDraftDirty({ Asha: "on_time" }, {}, saved, {})).toBe(true);
+    expect(isScrumDraftDirty({ Asha: "on_time" }, {}, saved, { Asha: "first_half_off" })).toBe(true);
+  });
+
+  it("signature changes with the half day", () => {
+    expect(scrumEntriesSignature(saved)).not.toBe(scrumEntriesSignature([entry("Asha", "on_time")]));
+  });
+});

@@ -6,6 +6,7 @@ import {
   slackImportSchema,
   updateOutingExpenseSchema,
   updateTaskSchema,
+  updateScrumAttendanceEntrySchema,
   upsertScrumAttendanceSchema,
 } from "@/lib/validation";
 
@@ -158,5 +159,48 @@ describe("slackImportSchema permalink", () => {
     for (const link of ["javascript:alert(1)", "data:text/html,x", "not a url", "ftp://x.com/a"]) {
       expect(parseBody(slackImportSchema, withLink(link)).success).toBe(false);
     }
+  });
+});
+
+describe("upsertScrumAttendanceSchema halfDay", () => {
+  const body = (date: string, status: string, halfDay?: string) => ({
+    date,
+    entries: [{ member: "Pranav", status, halfDay }],
+  });
+
+  it("accepts a half day alongside on_time, late and other", () => {
+    for (const status of ["on_time", "late", "other"]) {
+      expect(parseBody(upsertScrumAttendanceSchema, body("2026-10-01", status, "second_half_off")).success).toBe(true);
+      expect(parseBody(upsertScrumAttendanceSchema, body("2026-10-01", status, "first_half_off")).success).toBe(true);
+    }
+  });
+
+  it("rejects a half day alongside leave or a half-off status", () => {
+    for (const status of ["leave", "first_half_off", "second_half_off"]) {
+      expect(parseBody(upsertScrumAttendanceSchema, body("2026-10-01", status, "second_half_off")).success).toBe(false);
+    }
+  });
+
+  it("rejects a half day before 2026-10-01", () => {
+    expect(parseBody(upsertScrumAttendanceSchema, body("2026-09-30", "on_time", "first_half_off")).success).toBe(false);
+  });
+
+  it("rejects an unknown halfDay value", () => {
+    expect(parseBody(upsertScrumAttendanceSchema, body("2026-10-01", "on_time", "leave")).success).toBe(false);
+  });
+
+  it("still accepts entries without halfDay (existing shape)", () => {
+    expect(parseBody(upsertScrumAttendanceSchema, body("2026-10-01", "late")).success).toBe(true);
+  });
+});
+
+describe("updateScrumAttendanceEntrySchema halfDay", () => {
+  it("accepts halfDay with a scrum status and null to clear", () => {
+    expect(parseBody(updateScrumAttendanceEntrySchema, { id: "x", status: "late", halfDay: "first_half_off" }).success).toBe(true);
+    expect(parseBody(updateScrumAttendanceEntrySchema, { id: "x", status: "leave", halfDay: null }).success).toBe(true);
+  });
+
+  it("rejects halfDay with a leave status", () => {
+    expect(parseBody(updateScrumAttendanceEntrySchema, { id: "x", status: "leave", halfDay: "first_half_off" }).success).toBe(false);
   });
 });

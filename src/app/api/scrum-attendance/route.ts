@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { updateStore } from "@/lib/db";
 import type { ScrumAttendanceEntry } from "@/lib/types";
-import { isStatusAllowedOnDate, lastDayFor, startDayFor } from "@/lib/scrum-attendance";
+import { canHaveHalfDay, isStatusAllowedOnDate, lastDayFor, startDayFor } from "@/lib/scrum-attendance";
 import {
   deleteScrumAttendanceEntrySchema,
   parseBody,
@@ -62,17 +62,18 @@ export async function POST(request: NextRequest) {
       existing.filter((e) => e.date === date).map((e) => [e.member, e])
     );
 
-    const upserted: ScrumAttendanceEntry[] = entries.map(({ member: rawMember, status, note }) => {
+    const upserted: ScrumAttendanceEntry[] = entries.map(({ member: rawMember, status, halfDay, note }) => {
       const member = roster.get(rawMember.trim().toLowerCase())!;
       const current = byMember.get(member);
       if (current) {
-        return { ...current, status, note: note?.trim() || undefined, updatedAt: now };
+        return { ...current, status, halfDay, note: note?.trim() || undefined, updatedAt: now };
       }
       return {
         id: uuidv4(),
         date,
         member,
         status,
+        halfDay,
         note: note?.trim() || undefined,
         createdAt: now,
         updatedAt: now,
@@ -133,7 +134,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const { id, status, note } = parsed.data;
+  const { id, status, halfDay, note } = parsed.data;
   let found = false;
   let notAllowed = false;
 
@@ -146,13 +147,16 @@ export async function PATCH(request: NextRequest) {
       scrumAttendance: (s.scrumAttendance ?? []).map((entry) => {
         if (entry.id !== id) return entry;
         found = true;
-        if (!isStatusAllowedOnDate(status, entry.date)) {
+        if (!isStatusAllowedOnDate(status, entry.date) || (halfDay && !isStatusAllowedOnDate(halfDay, entry.date))) {
           notAllowed = true;
           return entry;
         }
+        // Omitted halfDay keeps the saved one, but only while the status can still carry it.
+        const nextHalfDay = halfDay === undefined ? entry.halfDay : halfDay ?? undefined;
         return {
           ...entry,
           status,
+          halfDay: canHaveHalfDay(status) ? nextHalfDay : undefined,
           note: note === null ? undefined : note?.trim() || entry.note,
           updatedAt: new Date().toISOString(),
         };
