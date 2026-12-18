@@ -19,6 +19,7 @@ import {
   isWeekdayIso,
   isScrumWorkday,
   missingMembersOn,
+  isMemberExpectedOn,
   scrumDayGap,
   recentScrumWorkdays,
   scrumDateStrip,
@@ -478,26 +479,49 @@ describe("missing attendance (red jewel)", () => {
     expect(isScrumWorkday("2026-12-21", holidays, today)).toBe(false);
   });
 
-  it("lists active members with no entry, any status counting as logged", () => {
+  // Everyone has history from 1 Dec, so they're all expected on the December dates below.
+  const history = members.map((m) => entry({ date: "2026-12-01", member: m, status: "on_time" }));
+
+  it("lists expected members with no entry, any status counting as logged", () => {
     const entries = [
+      ...history,
       entry({ date: "2026-12-17", member: "asha", status: "leave" }),
       entry({ date: "2026-12-17", member: "Ben", status: "other" }),
     ];
-    expect(missingMembersOn(members, entries, "2026-12-17")).toEqual(["Cara"]);
+    expect(missingMembersOn(members, entries, "2026-12-17", { today })).toEqual(["Cara"]);
   });
 
   it("respects start and last days", () => {
-    const entries = [entry({ date: "2026-12-15", member: "Ben", status: "on_time" })];
-    expect(
-      missingMembersOn(members, entries, "2026-12-15", { Asha: "2026-12-14" }, { Cara: "2026-12-16" })
-    ).toEqual([]);
-    expect(
-      missingMembersOn(members, entries, "2026-12-14", { Asha: "2026-12-14" }, { Cara: "2026-12-16" })
-    ).toEqual(["Asha", "Ben"]);
+    const entries = [...history, entry({ date: "2026-12-15", member: "Ben", status: "on_time" })];
+    const opts = { today, lastDays: { Asha: "2026-12-14" }, startDays: { Cara: "2026-12-16" } };
+    expect(missingMembersOn(members, entries, "2026-12-15", opts)).toEqual([]);
+    expect(missingMembersOn(members, entries, "2026-12-14", opts)).toEqual(["Asha", "Ben"]);
   });
 
-  it("reports every active member when nothing is logged", () => {
-    const gap = scrumDayGap("2026-12-17", { members, entries: [], holidays, today });
+  it("without a start date, a member is expected only from their first entry", () => {
+    const entries = [entry({ date: "2026-12-14", member: "Cara", status: "on_time" })];
+    expect(missingMembersOn(["Cara"], entries, "2026-12-11", { today })).toEqual([]);
+    expect(scrumDayGap("2026-12-11", { members: ["Cara"], entries, holidays, today })).toBeNull();
+    expect(missingMembersOn(["Cara"], entries, "2026-12-15", { today })).toEqual(["Cara"]);
+  });
+
+  it("a member with no entries and no start date is expected only from today", () => {
+    expect(missingMembersOn(["Cara"], [], "2026-12-17", { today })).toEqual([]);
+    expect(missingMembersOn(["Cara"], [], today, { today })).toEqual(["Cara"]);
+    expect(isMemberExpectedOn("Cara", "2026-12-17", [], { today })).toBe(false);
+    expect(isMemberExpectedOn("Cara", today, [], { today })).toBe(true);
+  });
+
+  it("an explicit start date wins over the first entry and today", () => {
+    const entries = [entry({ date: "2026-12-14", member: "Cara", status: "on_time" })];
+    const startDays = { cara: "2026-12-10" };
+    expect(missingMembersOn(["Cara"], entries, "2026-12-11", { today, startDays })).toEqual(["Cara"]);
+    expect(missingMembersOn(["Cara"], entries, "2026-12-09", { today, startDays })).toEqual([]);
+    expect(missingMembersOn(["Cara"], [], "2026-12-11", { today, startDays })).toEqual(["Cara"]);
+  });
+
+  it("reports every expected member when nothing is logged", () => {
+    const gap = scrumDayGap("2026-12-17", { members, entries: history, holidays, today });
     expect(gap).toEqual({ missing: members, nothingLogged: true });
   });
 
@@ -511,7 +535,7 @@ describe("missing attendance (red jewel)", () => {
   });
 
   it("flags a partial day without calling it nothing logged", () => {
-    const entries = [entry({ date: "2026-12-17", member: "Asha", status: "late" })];
+    const entries = [...history, entry({ date: "2026-12-17", member: "Asha", status: "late" })];
     expect(scrumDayGap("2026-12-17", { members, entries, holidays, today })).toEqual({
       missing: ["Ben", "Cara"],
       nothingLogged: false,

@@ -35,7 +35,8 @@ import {
   insightMembersForMonth,
   lastDayFor,
   listAttendanceMonths,
-  isMemberActiveOn,
+  isMemberExpectedOn,
+  earliestEntryDates,
   isScrumWorkday,
   scrumDateStrip,
   scrumDayGap,
@@ -93,10 +94,10 @@ function PillGroup({
   selected: ScrumStatus | undefined;
   onPick: (status: ScrumStatus) => void;
 }) {
-  if (options.length === 0) return null;
   return (
     <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-bold uppercase tracking-[0.06em] text-muted">
+      {/* Inline label on phones only; from sm up the list's header row labels the column. */}
+      <span aria-hidden className="text-xs font-bold uppercase tracking-[0.06em] text-muted sm:hidden">
         {label}
       </span>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -123,7 +124,10 @@ function PillGroup({
   );
 }
 
-/** Two picker groups per member: Scrum (On time / Late / Other) and Leaves (Leave / 1st half / 2nd half). */
+/**
+ * Two picker groups per member: Scrum (On time / Late / Other) and Leaves (Leave / 1st half / 2nd half).
+ * From sm up the wrapper is `display: contents`, so the groups and divider sit in the list's shared grid columns.
+ */
 function StatusPills({
   value,
   date,
@@ -140,7 +144,7 @@ function StatusPills({
     ...(value.halfDay ? [value.halfDay] : []),
   ]);
   return (
-    <div className="flex basis-full flex-wrap items-stretch gap-x-4 gap-y-2 sm:basis-auto">
+    <div className="flex basis-full flex-wrap items-stretch gap-x-4 gap-y-2 sm:contents">
       <PillGroup
         label="Scrum"
         options={SCRUM_GROUP_STATUSES.filter((s) => offered.has(s))}
@@ -267,6 +271,13 @@ export function ScrumAttendanceBoard({
         ? entriesByDateForMember(entries, selectedMember)
         : new Map<string, ScrumAttendanceEntry>(),
     [entries, selectedMember]
+  );
+  // Missing-data dots only count days on/after a member's effective start (start date,
+  // else first entry, else today), so recent joiners aren't flagged on older days.
+  const earliestEntries = useMemo(() => earliestEntryDates(entries), [entries]);
+  const expectedOpts = useMemo(
+    () => ({ lastDays: memberLastDays, startDays: memberStartDays, today: todayKey }),
+    [memberLastDays, memberStartDays, todayKey]
   );
   const calendarWeeks = useMemo(() => buildWorkWeeks(selectedMonth), [selectedMonth]);
 
@@ -610,10 +621,24 @@ export function ScrumAttendanceBoard({
             No one on the roster is active on this date (not started yet or already left).
           </p>
         ) : (
-          <ul className="divide-y divide-border">
+          // One grid for the whole list (name | Scrum | divider | Leaves | comment) so the
+          // header row's headings line up with every member's buttons; rows use subgrid.
+          <ul className="divide-y divide-border sm:grid sm:grid-cols-[minmax(0,10rem)_auto_1px_auto_minmax(0,1fr)] sm:gap-x-4">
+            <li
+              aria-hidden
+              className="hidden pb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted sm:col-span-full sm:grid sm:grid-cols-subgrid"
+            >
+              <span />
+              <span>Scrum</span>
+              <span />
+              <span>Leaves</span>
+            </li>
             {dayMembers.map((member) => (
-              <li key={member} className="flex flex-wrap items-center gap-2 py-2.5">
-                <span className="w-32 shrink-0 truncate text-sm font-semibold text-foreground sm:w-40">
+              <li
+                key={member}
+                className="flex flex-wrap items-center gap-2 py-2.5 sm:col-span-full sm:grid sm:grid-cols-subgrid sm:gap-x-4"
+              >
+                <span className="w-32 shrink-0 truncate text-sm font-semibold text-foreground sm:w-auto">
                   {member}
                 </span>
                 <StatusPills
@@ -641,7 +666,7 @@ export function ScrumAttendanceBoard({
                       setDraftNotes((prev) => ({ ...prev, [member]: e.target.value }))
                     }
                     placeholder="Comment, e.g. Workshop"
-                    className="min-w-[10rem] flex-1"
+                    className="min-w-[10rem] flex-1 sm:min-w-0"
                   />
                 )}
               </li>
@@ -947,7 +972,7 @@ export function ScrumAttendanceBoard({
                       !mutedOutOfMonth &&
                       !dayEntry &&
                       isScrumWorkday(day.key, holidays, todayKey) &&
-                      isMemberActiveOn(memberLastDays, selectedMember, day.key, memberStartDays);
+                      isMemberExpectedOn(selectedMember, day.key, entries, expectedOpts, earliestEntries);
 
                     return (
                       <div

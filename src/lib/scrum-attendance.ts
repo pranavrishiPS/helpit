@@ -316,27 +316,76 @@ export function isScrumWorkday(date: string, holidays: ScrumHoliday[], today: st
   return date <= today && isWeekdayIso(date) && !holidayForDate(holidays, date);
 }
 
+/** Options shared by the missing-attendance checks. */
+export interface ScrumExpectedOpts {
+  lastDays?: ScrumMemberLastDays;
+  startDays?: ScrumMemberStartDays;
+  /** The caller's local date (YYYY-MM-DD); members with no entries are expected from here on. */
+  today: string;
+}
+
+/** Lower-cased member name -> date of their earliest attendance entry (any status). */
+export function earliestEntryDates(entries: ScrumAttendanceEntry[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const e of entries) {
+    const key = e.member.trim().toLowerCase();
+    const prev = map.get(key);
+    if (!prev || e.date < prev) map.set(key, e.date);
+  }
+  return map;
+}
+
 /**
- * Active members (start/last days respected) with no attendance entry on `date`.
+ * The date a member is first expected to have attendance logged: their explicit start date,
+ * else their earliest entry, else `today` (no data yet, so nothing older can be missing).
+ */
+export function effectiveStartFor(
+  member: string,
+  startDays: ScrumMemberStartDays | undefined,
+  earliest: Map<string, string>,
+  today: string
+): string {
+  return startDayFor(startDays, member) ?? earliest.get(member.trim().toLowerCase()) ?? today;
+}
+
+/**
+ * True when a missing entry for `member` on `date` should be flagged: on/after their
+ * effective start and on/before their last working day. Only for the missing-data checks —
+ * the daily list and insights use isMemberActiveOn.
+ */
+export function isMemberExpectedOn(
+  member: string,
+  date: string,
+  entries: ScrumAttendanceEntry[],
+  opts: ScrumExpectedOpts,
+  earliest: Map<string, string> = earliestEntryDates(entries)
+): boolean {
+  const lastDay = lastDayFor(opts.lastDays, member);
+  if (lastDay && date > lastDay) return false;
+  return date >= effectiveStartFor(member, opts.startDays, earliest, opts.today);
+}
+
+/**
+ * Expected members (see isMemberExpectedOn) with no attendance entry on `date`.
  * Any entry counts, whatever its status; names match case-insensitively. Roster order.
  */
 export function missingMembersOn(
   members: string[],
   entries: ScrumAttendanceEntry[],
   date: string,
-  lastDays?: ScrumMemberLastDays,
-  startDays?: ScrumMemberStartDays
+  opts: ScrumExpectedOpts
 ): string[] {
   const logged = new Set(
     entriesForDate(entries, date).map((e) => e.member.trim().toLowerCase())
   );
-  return activeMembersOn(members, lastDays, date, startDays).filter(
-    (m) => !logged.has(m.trim().toLowerCase())
+  const earliest = earliestEntryDates(entries);
+  return members.filter(
+    (m) => !logged.has(m.trim().toLowerCase()) && isMemberExpectedOn(m, date, entries, opts, earliest)
   );
 }
 
 export interface ScrumDayGap {
-  /** Active members with no entry on the date. Never empty. */
+  /** Expected members (see isMemberExpectedOn) with no entry on the date. Never empty. */
   missing: string[];
   /** True when no entry at all was logged for the date. */
   nothingLogged: boolean;
@@ -344,7 +393,7 @@ export interface ScrumDayGap {
 
 /**
  * Why a date is incomplete, or null when it isn't: weekends, holidays, future dates
- * and days where every active member has an entry all return null.
+ * and days where every expected member has an entry all return null.
  */
 export function scrumDayGap(
   date: string,
@@ -358,7 +407,7 @@ export function scrumDayGap(
   }
 ): ScrumDayGap | null {
   if (!isScrumWorkday(date, opts.holidays, opts.today)) return null;
-  const missing = missingMembersOn(opts.members, opts.entries, date, opts.lastDays, opts.startDays);
+  const missing = missingMembersOn(opts.members, opts.entries, date, opts);
   if (missing.length === 0) return null;
   return { missing, nothingLogged: entriesForDate(opts.entries, date).length === 0 };
 }
